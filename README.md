@@ -22,7 +22,7 @@ The optional Weixin iLink Wasm driver supports QR binding, direct text messaging
 
 From the repository root, run `.\webgui\build.ps1` to build the workbench and the companion agent on Windows. The [English user and development guide](webgui/README.en.md) covers the interface, build options, data location, native file dialogs, and frontend development.
 
-The engine lives in [picoclaw_afj · webgui_core](https://github.com/sky5454/picoclaw_afj/tree/webgui_core). The historical Flutter client is archived under [bak/flutter](bak/README.md).
+The engine lives in [picoclaw_afj · webgui_core](https://github.com/sky5454/picoclaw_afj/tree/webgui_core). The historical Flutter client is archived under [bak/flutter](bak/README.md). The former bundled launcher is preserved in the [GUI archive branch](https://github.com/sky5454/picoclaw_skygui/tree/feature/archive/bak/legacy-launcher).
 
 ---
 
@@ -48,4 +48,4 @@ PicoClaw 为 Windows 桌面端和浏览器提供同一个工程工作台。两�
 
 在 Windows 上，从仓库根目录运行 `.\webgui\build.ps1` 即可构建工作台和配套 Agent。[中文使用与开发手册](webgui/README.md)介绍界面、构建选项、数据目录、原生文件对话框和前端开发。
 
-引擎由 [picoclaw_afj · webgui_core](https://github.com/sky5454/picoclaw_afj/tree/webgui_core) 维护，历史 Flutter 客户端存档于 [bak/flutter](bak/README.md)。
+引擎由 [picoclaw_afj · webgui_core](https://github.com/sky5454/picoclaw_afj/tree/webgui_core) 维护，历史 Flutter 客户端存档于 [bak/flutter](bak/README.md)，旧版内置工作台源码归档在 [GUI 仓库的历史分支](https://github.com/sky5454/picoclaw_skygui/tree/feature/archive/bak/legacy-launcher)。

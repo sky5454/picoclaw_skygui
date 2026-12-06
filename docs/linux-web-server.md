@@ -38,6 +38,8 @@ docker compose -f webgui/compose.yaml logs --tail=50
 
 Use the same SSH tunnel and browser address. Compose publishes the dashboard on host loopback and keeps the profile in a named volume at `/var/lib/picoclaw`. Use `docker compose -f webgui/compose.yaml down` to stop and retain the volume. Keep the secret file available for Compose when recreating the container.
 
+The dashboard login currently grants access to configuration and gateway management. Bind this service to a trusted administration endpoint. A chat-only connection with independent credentials and a separately trusted control IPC is planned; this server currently retains the same management interface as the desktop. The contract design calls for a versioned HTTP description (such as OpenAPI), separate WebSocket event schemas, build-time client checks, CI breaking-change detection, and negotiation between separately installed versions.
+
 Native installers such as `.deb` can reuse the two executables and the same data layout. This deployment ships a tarball and a Docker build recipe.
 
 ## 简体中文
@@ -59,5 +61,7 @@ ssh -L 18800:127.0.0.1:18800 user@server
 ### Docker 部署
 
 从源码仓库根目录执行上方 **Docker Compose** 的命令。容器以 UID 10001 运行，从挂载的 secret 读取初始密码；示例通过限制宿主机密码目录的访问权限保护该文件。Compose 仅在宿主机回环地址发布 18800 端口，可使用同一个 SSH 隧道访问。数据保存在挂载到 `/var/lib/picoclaw` 的命名卷中。`docker compose -f webgui/compose.yaml down` 停服后保留数据，下次创建容器时仍需向 Compose 提供 secret 文件。
+
+当前面板登录后可以更改配置并管理网关，部署时应放在可信管理入口。后续将分别设计聊天连接及独立凭据、专用受信控制 IPC；这属于连接和授权边界，同一个界面可以在分别获授权后使用两条连接。HTTP 接口可用 OpenAPI 等契约描述，WebSocket 消息另用版本化 schema，由生成客户端在编译期检查签名，CI 检查破坏性变更，运行时处理已安装版本之间的协商。
 
 后续的 `.deb` 等原生安装包可复用同一对二进制和数据布局。本次提供 tar.gz 和 Docker 构建方式。

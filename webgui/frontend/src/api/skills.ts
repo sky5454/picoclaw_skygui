@@ -1,5 +1,7 @@
 import { launcherFetch } from "@/api/http"
 
+export const MAX_SKILL_IMPORT_BYTES = 1024 * 1024
+
 export interface SkillSupportItem {
   name: string
   path: string

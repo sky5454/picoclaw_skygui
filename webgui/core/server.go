@@ -37,6 +37,8 @@ type Options struct {
 	LocalAutoLogin bool
 	// Frontend contains index.html and its assets. Nil serves only the API and proxy.
 	Frontend fs.FS
+	// DesktopTransfers serves one-use file selections from the native window, behind dashboard auth.
+	DesktopTransfers http.Handler
 	// UpdateSelf is provided by the executable that owns its release channel.
 	UpdateSelf func(releaseURL, binary string) error
 }
@@ -197,6 +199,9 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 	h.SetServerAccessOptions(cfg.AllowLocalhostBypass, cfg.TrustedProxyCIDRs)
 	h.SetServerBindHost(host, override)
 	h.RegisterRoutes(mux)
+	if opts.DesktopTransfers != nil {
+		mux.Handle("/api/desktop/transfers/{id}", opts.DesktopTransfers)
+	}
 	if opts.Frontend != nil {
 		registerEmbedRoutes(mux, opts.Frontend)
 	}

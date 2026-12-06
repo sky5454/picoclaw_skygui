@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { desktop } from "@/lib/desktop"
+
 import {
   type OAuthFlowState,
   type OAuthProvider,
@@ -185,8 +187,9 @@ export function useCredentialsPage() {
       setActiveAction(`${provider}:browser`)
       setError("")
 
-      const authTab = window.open("", "_blank")
-      if (!authTab) {
+      const app = desktop()
+      const authTab = app ? null : window.open("", "_blank")
+      if (!app && !authTab) {
         if (!isActionTokenCurrent(actionToken)) {
           return
         }
@@ -198,14 +201,19 @@ export function useCredentialsPage() {
       try {
         const resp = await loginOAuth({ provider, method: "browser" })
         if (!isActionTokenCurrent(actionToken)) {
-          authTab.close()
+          authTab?.close()
           return
         }
         if (!resp.auth_url || !resp.flow_id) {
           throw new Error(t("credentials.errors.invalidBrowserResponse"))
         }
 
-        authTab.location.href = resp.auth_url
+        if (app) {
+          await app.openExternal(resp.auth_url)
+          if (!isActionTokenCurrent(actionToken)) return
+        } else if (authTab) {
+          authTab.location.href = resp.auth_url
+        }
 
         setActiveFlow({
           flow_id: resp.flow_id,
@@ -219,10 +227,10 @@ export function useCredentialsPage() {
         setPollIntervalMs(2000)
       } catch (err) {
         if (!isActionTokenCurrent(actionToken)) {
-          authTab.close()
+          authTab?.close()
           return
         }
-        authTab.close()
+        authTab?.close()
         setActiveAction("")
         setError(
           err instanceof Error

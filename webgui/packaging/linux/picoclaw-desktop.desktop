@@ -1,8 +1,8 @@
 [Desktop Entry]
-Name=PicoClaw Launcher
+Name=PicoClaw Desktop
 Comment=Web-based configuration and management UI for PicoClaw
-Exec=picoclaw-launcher
-Icon=picoclaw-launcher
+Exec=picoclaw-desktop
+Icon=picoclaw-desktop
 Terminal=true
 Type=Application
 Categories=Utility;Network;

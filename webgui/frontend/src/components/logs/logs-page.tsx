@@ -8,6 +8,7 @@ import {
 } from "@tabler/icons-react"
 import { useDeferredValue, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
 import { LogLevelSelect } from "@/components/logs/log-level-select"
 import { LogsPanel } from "@/components/logs/logs-panel"
@@ -16,8 +17,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useGatewayLogs } from "@/hooks/use-gateway-logs"
 import { useLogWrapColumns } from "@/hooks/use-log-wrap-columns"
+import { desktop } from "@/lib/desktop"
 import {
   buildLogFilename,
+  buildLogText,
   downloadLogText,
   filterLogLines,
 } from "@/lib/log-export"
@@ -28,6 +31,7 @@ export function LogsPage() {
   const { contentRef, measureRef, wrapColumns } = useLogWrapColumns()
   const [search, setSearch] = useState("")
   const [tailPaused, setTailPaused] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [resumeToken, setResumeToken] = useState(0)
   const [pausedAtCount, setPausedAtCount] = useState(0)
 
@@ -59,12 +63,27 @@ export function LogsPage() {
     setTailPaused(false)
   }
 
-  const downloadLogs = () => {
-    if (logs.length === 0) {
+  const downloadLogs = async () => {
+    if (logs.length === 0 || saving) return
+
+    const filename = buildLogFilename()
+    const app = desktop()
+    if (!app) {
+      downloadLogText(logs, filename)
       return
     }
 
-    downloadLogText(logs, buildLogFilename())
+    setSaving(true)
+    try {
+      const blob = new Blob([buildLogText(logs)], {
+        type: "text/plain;charset=utf-8",
+      })
+      await app.saveFile(filename, blob)
+    } catch {
+      toast.error(t("desktopActions.saveFailed"))
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -117,7 +136,7 @@ export function LogsPage() {
               variant="outline"
               size="sm"
               onClick={downloadLogs}
-              disabled={logs.length === 0}
+              disabled={logs.length === 0 || saving}
             >
               <IconDownload className="size-4" />
               {t("pages.logs.download")}

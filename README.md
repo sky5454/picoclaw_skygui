@@ -1,6 +1,6 @@
 # PicoClaw Flutter UI
 
-The Go Web Launcher and its embeddable service live in [webgui](webgui/README.en.md).
+See the Windows build and run guide for the [Wails desktop workbench and browser mode](webgui/README.en.md).
 
 A modern cross-platform UI client for managing the `PicoClaw` service. Designed for clarity, accessibility, high contrast, and TV/remote-friendly viewing.
 

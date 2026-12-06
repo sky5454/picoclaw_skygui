@@ -124,7 +124,7 @@ export const UserMessage = memo(function UserMessage({
                 <a
                   key={`${attachment.url}-${index}`}
                   href={attachment.url}
-                  download={attachment.filename}
+                  download={attachment.filename || ""}
                   className={`${className} hover:border-primary/45`}
                 >
                   {card}

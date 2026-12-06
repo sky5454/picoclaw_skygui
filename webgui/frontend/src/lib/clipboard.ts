@@ -1,3 +1,5 @@
+import { desktop } from "@/lib/desktop"
+
 interface ClipboardTextareaLike {
   value: string
   style: {
@@ -45,8 +47,20 @@ function getDefaultClipboardEnvironment(): ClipboardEnvironment {
 
 export async function copyText(
   text: string,
-  environment: ClipboardEnvironment = getDefaultClipboardEnvironment(),
+  environment?: ClipboardEnvironment,
 ): Promise<boolean> {
+  if (!environment) {
+    const app = desktop()
+    if (app) {
+      try {
+        return await app.copyText(text)
+      } catch {
+        return false
+      }
+    }
+    environment = getDefaultClipboardEnvironment()
+  }
+
   try {
     if (environment.navigator?.clipboard?.writeText) {
       await environment.navigator.clipboard.writeText(text)
@@ -70,6 +84,8 @@ export async function copyText(
 
   try {
     return environment.document.execCommand("copy")
+  } catch {
+    return false
   } finally {
     environment.document.body.removeChild(textArea)
   }

@@ -1,6 +1,7 @@
 import { useState } from "react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
 import {
   type CoreConfigForm,
@@ -27,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { desktop } from "@/lib/desktop"
 
 type UpdateCoreField = <K extends keyof CoreConfigForm>(
   key: K,
@@ -79,6 +81,20 @@ export function AgentDefaultsSection({
   children,
 }: AgentDefaultsSectionProps) {
   const { t } = useTranslation()
+  const app = desktop()
+  const [pickingWorkspace, setPickingWorkspace] = useState(false)
+  const chooseWorkspace = async () => {
+    if (!app || pickingWorkspace) return
+    setPickingWorkspace(true)
+    try {
+      const path = await app.pickDirectory(t("desktopActions.chooseWorkspace"))
+      if (path) onFieldChange("workspace", path)
+    } catch {
+      toast.error(t("desktopActions.pickDirectoryFailed"))
+    } finally {
+      setPickingWorkspace(false)
+    }
+  }
   const renderModeSelect = ({
     value,
     onValueChange,
@@ -118,11 +134,29 @@ export function AgentDefaultsSection({
         hint={t("pages.config.workspace_hint")}
         layout="setting-row"
       >
-        <Input
-          value={form.workspace}
-          onChange={(e) => onFieldChange("workspace", e.target.value)}
-          placeholder="~/.picoclaw/workspace"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            aria-label={t("pages.config.workspace")}
+            name="workspace"
+            autoComplete="off"
+            spellCheck={false}
+            className="min-w-36 flex-1"
+            value={form.workspace}
+            onChange={(e) => onFieldChange("workspace", e.target.value)}
+            placeholder="~/.picoclaw/workspace"
+            disabled={pickingWorkspace}
+          />
+          {app && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={chooseWorkspace}
+              disabled={pickingWorkspace}
+            >
+              {t("desktopActions.chooseWorkspace")}
+            </Button>
+          )}
+        </div>
       </Field>
 
       <SwitchCardField

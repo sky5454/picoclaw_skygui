@@ -10,7 +10,11 @@ import { getDefaultStore } from "jotai"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { getFilePreview } from "@/api/files"
-import { clearConversationWork } from "@/features/chat/conversation-work"
+import {
+  clearConversationWork,
+  hasConversationWork,
+} from "@/features/chat/conversation-work"
+import { desktop } from "@/lib/desktop"
 import { clearStoredSessionId } from "@/features/chat/state"
 import { type ChatMessage, updateChatStore } from "@/store/chat"
 
@@ -24,6 +28,7 @@ const { sendMessage, usePicoChat, sessionId } = vi.hoisted(() => ({
 }))
 
 vi.mock("@/api/files", () => ({ getFilePreview: vi.fn() }))
+vi.mock("@/lib/desktop", () => ({ desktop: vi.fn() }))
 vi.mock("@/api/sessions", () => ({
   getSessionHistory: vi.fn(async () => ({})),
 }))
@@ -101,6 +106,7 @@ afterEach(() => {
   clearStoredSessionId()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+  vi.mocked(desktop).mockReset()
 })
 
 describe("conversation workbench", () => {
@@ -239,13 +245,59 @@ describe("unsent conversation work", () => {
     expect(aside()).toBeVisible()
   })
 
+  it("keeps files from a native dialog with the conversation that opened it", async () => {
+    let resolvePicker!: (files: File[]) => void
+    const pickFiles = vi.fn(() => new Promise<File[]>((resolve) => {
+      resolvePicker = resolve
+    }))
+    vi.mocked(desktop).mockReturnValue({
+      pickFiles,
+      pickDirectory: vi.fn(),
+      saveFile: vi.fn(),
+      copyText: vi.fn(),
+      openExternal: vi.fn(),
+      fullscreen: vi.fn(),
+    })
+    const browserPicker = vi.spyOn(HTMLInputElement.prototype, "click")
+    selectSession("native-file-a")
+    const { rerender } = render(<ChatPage />)
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "chat.attachFiles" }))
+      expect(pickFiles).toHaveBeenCalledWith(
+        expect.objectContaining({ purpose: "chat", multiple: true }),
+        expect.any(AbortSignal),
+      )
+      expect(browserPicker).not.toHaveBeenCalled()
+      expect(hasConversationWork("native-file-a")).toBe(true)
+
+      selectSession("native-file-b")
+      rerender(<ChatPage />)
+      await act(async () => resolvePicker([
+        new File(["native attachment"], "native-a.txt", { type: "text/plain" }),
+      ]))
+      expect(screen.queryByText("native-a.txt")).not.toBeInTheDocument()
+
+      selectSession("native-file-a")
+      rerender(<ChatPage />)
+      expect(await screen.findByText("native-a.txt")).toBeVisible()
+    } finally {
+      browserPicker.mockRestore()
+    }
+  })
+
   it("keeps drafts and an asynchronous upload in the conversation where they began", async () => {
     selectSession("draft-a")
     const { container, rerender, unmount } = render(<ChatPage />)
     fireEvent.change(input(), { target: { value: "Draft for A" } })
-    const filePicker = container.querySelector('input[type="file"]')
+    const filePicker = container.querySelector<HTMLInputElement>('input[type="file"]')
     expect(filePicker).not.toBeNull()
-    fireEvent.change(filePicker!, {
+    if (!filePicker) throw new Error("Browser file input is missing")
+    const clickPicker = vi.spyOn(filePicker, "click")
+    fireEvent.click(screen.getByRole("button", { name: "chat.attachFiles" }))
+    expect(clickPicker).toHaveBeenCalledOnce()
+    clickPicker.mockRestore()
+    fireEvent.change(filePicker, {
       target: {
         files: [
           new File(["Synthetic file"], "draft-a.txt", { type: "text/plain" }),

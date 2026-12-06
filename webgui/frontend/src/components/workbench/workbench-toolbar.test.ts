@@ -2,8 +2,12 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { type App, createApp, shallowReactive } from "vue"
 
+import { desktop } from "@/lib/desktop"
+
 import type { ToolbarPreferences, ToolbarWorkspace } from "./shell-types"
 import WorkbenchToolbar from "./workbench-toolbar.vue"
+
+vi.mock("@/lib/desktop", () => ({ desktop: vi.fn() }))
 
 let app: App | undefined
 let fixture: HTMLElement | undefined
@@ -73,6 +77,7 @@ afterEach(() => {
   fixture?.remove()
   app = undefined
   fixture = undefined
+  vi.mocked(desktop).mockReset()
 })
 
 describe("Workbench Arco toolbar", () => {
@@ -130,6 +135,31 @@ describe("Workbench Arco toolbar", () => {
       }),
     ).toBeNull()
     expect(within(moreList).queryByRole("menuitemradio")).toBeNull()
+  })
+
+  it("opens documentation through the desktop and reports the native full screen state", async () => {
+    const openExternal = vi.fn(async () => undefined)
+    const fullscreen = vi.fn(async (toggle?: boolean) => Boolean(toggle))
+    vi.mocked(desktop).mockReturnValue({
+      pickFiles: vi.fn(),
+      pickDirectory: vi.fn(),
+      saveFile: vi.fn(),
+      copyText: vi.fn(),
+      openExternal,
+      fullscreen,
+    })
+    renderToolbar()
+    const more = screen.getByRole("button", { name: "More actions" })
+    fireEvent.keyDown(more, { key: "ArrowDown" })
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Documentation" }))
+    expect(openExternal).toHaveBeenCalledWith("https://afjcjsbx.github.io/picoclaw/")
+
+    fireEvent.keyDown(more, { key: "ArrowDown" })
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Enter full screen" }))
+    expect(fullscreen).toHaveBeenCalledWith(true)
+
+    fireEvent.keyDown(more, { key: "ArrowDown" })
+    expect(await screen.findByRole("menuitem", { name: "Exit full screen" })).toBeVisible()
   })
 
   it("switches to the opposite resolved theme and lets More restore or freeze the system preference", async () => {

@@ -108,6 +108,7 @@ import { useGateway } from "@/hooks/use-gateway"
 import { usePicoChat } from "@/hooks/use-pico-chat"
 import { useSessionUsage } from "@/hooks/use-session-usage"
 import { useSlashCommands } from "@/hooks/use-slash-commands"
+import { desktop } from "@/lib/desktop"
 import type {
   ChatAttachment,
   ChatMessage,
@@ -921,6 +922,7 @@ export function ChatPage() {
   const inspectorReturnFocusRef = useRef<HTMLElement | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const pickingAttachments = useRef(false)
   const dragDepthRef = useRef(0)
   const [isAtBottom, setIsAtBottom] = useState(true)
   const drafts = useAtomValue(conversationDraftsAtom)
@@ -1690,25 +1692,53 @@ export function ChatPage() {
     return false
   }
 
-  const handleAddFiles = () => {
-    if (!canInput) return
-    fileInputRef.current?.click()
+  const handleAddFiles = async () => {
+    if (!canInput || pickingAttachments.current) return
+    const app = desktop()
+    if (!app) {
+      fileInputRef.current?.click()
+      return
+    }
+
+    pickingAttachments.current = true
+    try {
+      await appendFiles((signal) =>
+        app.pickFiles(
+          {
+            accept: CHAT_ATTACHMENT_ACCEPT,
+            multiple: true,
+            purpose: "chat",
+            title: t("chat.attachFiles"),
+          },
+          signal,
+        ),
+      )
+    } finally {
+      pickingAttachments.current = false
+    }
   }
 
   const handleRemoveAttachment = (index: number) => {
     setAttachments((prev) => prev.filter((_, itemIndex) => itemIndex !== index))
   }
 
-  const appendFiles = async (files: readonly File[]) => {
-    if (!canInput || files.length === 0) {
-      return
-    }
+  const appendFiles = async (
+    source: readonly File[] | ((signal: AbortSignal) => Promise<readonly File[]>),
+  ) => {
+    if (!canInput) return
 
     const operation = trackAttachmentRead(activeSessionId)
     try {
+      const files =
+        typeof source === "function" ? await source(operation.signal) : source
+      if (operation.signal.aborted || files.length === 0) return
       const nextAttachments = await buildChatAttachments(files, t)
       if (!operation.signal.aborted && nextAttachments.length > 0) {
         setAttachments((prev) => [...prev, ...nextAttachments])
+      }
+    } catch {
+      if (!operation.signal.aborted) {
+        toast.error(t("desktopActions.pickFilesFailed"))
       }
     } finally {
       operation.finish()

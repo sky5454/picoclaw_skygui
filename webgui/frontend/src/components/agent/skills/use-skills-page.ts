@@ -4,6 +4,7 @@ import {
   type DragEvent,
   startTransition,
   useDeferredValue,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -12,12 +13,14 @@ import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import {
+  MAX_SKILL_IMPORT_BYTES,
   type SkillSupportItem,
   deleteSkill,
   getSkill,
   getSkills,
   importSkill,
 } from "@/api/skills"
+import { desktop } from "@/lib/desktop"
 
 import {
   compareSkills,
@@ -33,13 +36,17 @@ import type {
   SkillStatItem,
 } from "./types"
 
-const MAX_IMPORT_FILE_SIZE = 1 << 20
+export const SKILL_IMPORT_ACCEPT =
+  ".md,.zip,text/markdown,text/plain,application/zip,application/x-zip-compressed"
 
 export function useSkillsPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const dragDepthRef = useRef(0)
+  const picker = useRef<AbortController | null>(null)
+  const [isPicking, setIsPicking] = useState(false)
+  useEffect(() => () => picker.current?.abort(), [])
 
   const [searchQuery, setSearchQuery] = useState("")
   const deferredSearchQuery = useDeferredValue(searchQuery)
@@ -192,8 +199,36 @@ export function useSkillsPage() {
   const hasActiveFilters =
     normalizedSearchQuery !== "" || sourceFilter !== "all"
 
-  const handleImportClick = () => {
-    importInputRef.current?.click()
+  const handleImportClick = async () => {
+    if (picker.current || importMutation.isPending) return
+    const app = desktop()
+    if (!app) {
+      importInputRef.current?.click()
+      return
+    }
+
+    const controller = new AbortController()
+    picker.current = controller
+    setIsPicking(true)
+    try {
+      const [file] = await app.pickFiles(
+        {
+          accept: SKILL_IMPORT_ACCEPT,
+          multiple: false,
+          purpose: "skill",
+          title: t("pages.agent.skills.import"),
+        },
+        controller.signal,
+      )
+      if (file && !controller.signal.aborted) handleImportFile(file)
+    } catch {
+      if (!controller.signal.aborted) {
+        toast.error(t("desktopActions.pickFilesFailed"))
+      }
+    } finally {
+      picker.current = null
+      if (!controller.signal.aborted) setIsPicking(false)
+    }
   }
 
   const handleViewSkill = (skill: SkillSupportItem) => {
@@ -218,7 +253,7 @@ export function useSkillsPage() {
   }
 
   const handleImportDialogOpenChange = (open: boolean) => {
-    if (!importMutation.isPending) {
+    if (!picker.current && !importMutation.isPending) {
       setIsImportDialogOpen(open)
     }
   }
@@ -245,7 +280,7 @@ export function useSkillsPage() {
       return t("pages.agent.skills.import_invalid_type")
     }
 
-    if (file.size > MAX_IMPORT_FILE_SIZE) {
+    if (file.size > MAX_SKILL_IMPORT_BYTES) {
       return t("pages.agent.skills.import_invalid_size")
     }
 
@@ -291,7 +326,7 @@ export function useSkillsPage() {
     event.preventDefault()
     const file = event.dataTransfer.files?.[0]
     resetDragState()
-    if (!file) return
+    if (!file || picker.current || importMutation.isPending) return
     handleImportFile(file)
   }
 
@@ -316,7 +351,7 @@ export function useSkillsPage() {
     skillDetailError: skillDetailQuery.error,
     isLoading: skillsQuery.isLoading,
     isSkillDetailLoading: skillDetailQuery.isLoading,
-    isImportPending: importMutation.isPending,
+    isImportPending: importMutation.isPending || isPicking,
     isDeletePending: deleteMutation.isPending,
     setSearchQuery,
     setSourceFilter,

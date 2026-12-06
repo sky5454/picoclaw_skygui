@@ -26,6 +26,16 @@
     "responding": "PicoClaw odpovídá…",
     "parent": "Nadřazená konverzace"
   },
+  "desktopActions": {
+    "pickFilesFailed": "Vybrané soubory se nepodařilo otevřít. Zkuste to znovu.",
+    "chooseWorkspace": "Vybrat složku",
+    "pickDirectoryFailed": "Výběr složky se nepodařilo otevřít.",
+    "saveFailed": "Protokoly se nepodařilo uložit.",
+    "saveAttachmentFailed": "Soubor se nepodařilo uložit. Zkuste jiné umístění.",
+    "copyFailed": "Kopírování do schránky se nezdařilo.",
+    "fullscreenFailed": "Režim celé obrazovky se nepodařilo změnit.",
+    "openExternalFailed": "Odkaz se nepodařilo otevřít v prohlížeči."
+  },
   "workbenchShell": {"location": "Aktuální umístění", "toggle": "Přepnout navigaci", "skip": "Přejít na obsah", "switchToLight": "Přepnout na světlý režim", "switchToDark": "Přepnout na tmavý režim", "followSystem": "Použít vzhled systému", "actions": "Akce pracoviště", "language": "Jazyk", "moreActions": "Další akce", "fullscreen": "Na celou obrazovku", "exitFullscreen": "Ukončit celou obrazovku"},
   "navigation": {
     "chat": "Chat",

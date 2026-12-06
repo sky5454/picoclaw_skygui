@@ -26,6 +26,16 @@
     "responding": "PicoClaw is replying…",
     "parent": "Parent conversation"
   },
+  "desktopActions": {
+    "pickFilesFailed": "Could not open the selected files. Please try again.",
+    "chooseWorkspace": "Choose folder",
+    "pickDirectoryFailed": "Could not open the folder picker.",
+    "saveFailed": "Could not save the logs.",
+    "saveAttachmentFailed": "Could not save the file. Try a different location.",
+    "copyFailed": "Could not copy to the clipboard.",
+    "fullscreenFailed": "Could not change full screen mode.",
+    "openExternalFailed": "Could not open the link in your browser."
+  },
   "workbenchShell": {"location": "Current location", "toggle": "Toggle navigation", "skip": "Skip to content", "switchToLight": "Switch to light mode", "switchToDark": "Switch to dark mode", "followSystem": "Follow system appearance", "actions": "Workbench actions", "language": "Language", "moreActions": "More actions", "fullscreen": "Enter full screen", "exitFullscreen": "Exit full screen"},
   "navigation": {
     "chat": "Chat",

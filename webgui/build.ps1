@@ -3,10 +3,28 @@ param([string]$OutputDirectory = (Join-Path $PSScriptRoot 'build'))
 
 $ErrorActionPreference = 'Stop'
 $destination = [IO.Path]::GetFullPath($OutputDirectory)
-$previousWorkspace = $env:GOWORK
+$environment = @{
+    GOWORK = $env:GOWORK
+    GOOS = $env:GOOS
+    GOARCH = $env:GOARCH
+    CGO_ENABLED = $env:CGO_ENABLED
+}
+$stagingDirectory = $null
+$desktopResource = $null
+$stagedFiles = @()
+
 Push-Location $PSScriptRoot
 try {
     $env:GOWORK = 'off'
+    $goHost = go env -json GOHOSTOS GOHOSTARCH | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the Go host platform' }
+    if ($goHost.GOHOSTOS -ne 'windows' -or $goHost.GOHOSTARCH -notin @('amd64', 'arm64')) {
+        throw 'This build requires Go for Windows amd64 or arm64'
+    }
+    $env:GOOS = $goHost.GOHOSTOS
+    $env:GOARCH = $goHost.GOHOSTARCH
+    $env:CGO_ENABLED = '0'
+
     Push-Location frontend
     try {
         & corepack.cmd pnpm install --frozen-lockfile
@@ -29,15 +47,37 @@ try {
     $buildTime = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
     $commonFlags = "-s -w -X $pkg.BuildTime=$buildTime -X $pkg.GoVersion=$goVersion"
     $engineFlags = "$commonFlags -X $pkg.Version=$engineVersion -X $pkg.GitCommit=$engineRevision"
-    $launcherFlags = "-H=windowsgui $commonFlags -X $pkg.Version=webgui-$guiRevision -X $pkg.GitCommit=$guiRevision"
+    $desktopFlags = "-H=windowsgui $commonFlags -X $pkg.Version=webgui-$guiRevision -X $pkg.GitCommit=$guiRevision"
 
-    New-Item -ItemType Directory -Force -Path $destination | Out-Null
-    & go build -p=2 -mod=readonly -trimpath -tags goolm,stdjson -ldflags $engineFlags -o (Join-Path $destination 'picoclaw.exe') github.com/sipeed/picoclaw/cmd/picoclaw
-    if ($LASTEXITCODE -ne 0) { throw "gateway build failed ($LASTEXITCODE)" }
-    & go build -p=2 -mod=readonly -trimpath -tags goolm,stdjson -ldflags $launcherFlags -o (Join-Path $destination 'picoclaw-launcher.exe') ./cmd/picoclaw-launcher
-    if ($LASTEXITCODE -ne 0) { throw "launcher build failed ($LASTEXITCODE)" }
+    $stagingDirectory = Join-Path $destination ([guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($stagingDirectory) | Out-Null
+    $resourceName = "rsrc_windows_$($env:GOARCH).syso"
+    $resource = Join-Path $stagingDirectory $resourceName
+    $engine = Join-Path $stagingDirectory 'picoclaw.exe'
+    $desktop = Join-Path $stagingDirectory 'picoclaw-desktop.exe'
+    $stagedFiles = @($resource, $engine, $desktop)
+
+    & go run -p=2 github.com/tc-hib/go-winres@v0.3.3 make --in packaging/windows/winres.json --arch $env:GOARCH --out (Join-Path $stagingDirectory 'rsrc')
+    if ($LASTEXITCODE -ne 0) { throw "Windows resource generation failed ($LASTEXITCODE)" }
+
+    & go build -p=2 -mod=readonly -trimpath -tags goolm,stdjson -ldflags $engineFlags -o $engine github.com/sipeed/picoclaw/cmd/picoclaw
+    if ($LASTEXITCODE -ne 0) { throw "engine build failed ($LASTEXITCODE)" }
+    $resourcePath = Join-Path $PSScriptRoot "cmd/picoclaw-desktop/$resourceName"
+    [IO.File]::Move($resource, $resourcePath)
+    $desktopResource = $resourcePath
+    & go build -p=2 -mod=readonly -trimpath -tags production,goolm,stdjson -ldflags $desktopFlags -o $desktop ./cmd/picoclaw-desktop
+    if ($LASTEXITCODE -ne 0) { throw "desktop build failed ($LASTEXITCODE)" }
+
+    Move-Item -Force -LiteralPath $engine, $desktop -Destination $destination
     Write-Output "Windows binaries built in $destination"
 } finally {
-    $env:GOWORK = $previousWorkspace
+    foreach ($key in $environment.Keys) {
+        [Environment]::SetEnvironmentVariable($key, $environment[$key], 'Process')
+    }
     Pop-Location
+    if ($desktopResource) { [IO.File]::Delete($desktopResource) }
+    if ($stagingDirectory -and [IO.Directory]::Exists($stagingDirectory)) {
+        foreach ($file in $stagedFiles) { [IO.File]::Delete($file) }
+        [IO.Directory]::Delete($stagingDirectory)
+    }
 }

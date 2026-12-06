@@ -873,7 +873,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             <a
               key={`${attachment.url}-${index}`}
               href={attachment.url}
-              download={attachment.filename}
+              download={attachment.filename || ""}
               className="group/file border-border/60 bg-card flex w-fit max-w-sm min-w-[220px] items-center gap-3.5 rounded-xl border px-4 py-3 transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-sm"
             >
               <div className="bg-accent text-foreground ring-border flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ring-1">

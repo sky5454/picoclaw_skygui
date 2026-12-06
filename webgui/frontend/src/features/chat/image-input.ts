@@ -103,7 +103,9 @@ function getFileExtension(fileName: string): string {
   return fileName.slice(lastDotIndex).toLowerCase()
 }
 
-function getSupportedImageMimeType(file: File): string | null {
+function getSupportedImageMimeType(
+  file: Pick<File, "type" | "name">,
+): string | null {
   const normalizedType = file.type.trim().toLowerCase()
   if (normalizedType && CHAT_IMAGE_MIME_TYPE_SET.has(normalizedType)) {
     return normalizedType
@@ -173,6 +175,39 @@ export function getTransferredFiles(dataTransfer: DataTransfer | null) {
   return getTransferItemFiles(dataTransfer)
 }
 
+// The native picker has metadata before it transfers any bytes from the selected file.
+export function checkChatFile(
+  file: Pick<File, "type" | "name" | "size">,
+  t: TFunction,
+  name = file.name,
+) {
+  const imageType = getSupportedImageMimeType(file)
+  const extension = getFileExtension(file.name)
+  const type = file.type.trim().toLowerCase()
+  const pdf = extension === ".pdf" || type === "application/pdf"
+  const mime =
+    imageType ??
+    (pdf
+      ? "application/pdf"
+      : (CHAT_TEXT_FILE_TYPES[extension] ??
+        (type.startsWith("text/") ? type : undefined)))
+  if (!mime) {
+    toast.error(t("chat.invalidFile", { name }))
+    return
+  }
+  const limit =
+    imageType || pdf
+      ? MAX_CHAT_BINARY_ATTACHMENT_SIZE_BYTES
+      : MAX_CHAT_TEXT_SIZE_BYTES
+  if (file.size > limit) {
+    toast.error(
+      t("chat.fileTooLarge", { name, size: limit / (1024 * 1024) + " MB" }),
+    )
+    return
+  }
+  return { mime, image: Boolean(imageType) }
+}
+
 export async function buildChatAttachments(
   files: readonly File[],
   t: TFunction,
@@ -182,44 +217,20 @@ export async function buildChatAttachments(
   for (const [index, file] of files.entries()) {
     const filename = getAttachmentFilename(file, index)
 
-    const imageMimeType = getSupportedImageMimeType(file)
-    const extension = getFileExtension(file.name)
-    const fileType = file.type.trim().toLowerCase()
-    const textMimeType =
-      CHAT_TEXT_FILE_TYPES[extension] ??
-      (fileType.startsWith("text/") ? fileType : undefined)
-    const isPdf = extension === ".pdf" || fileType === "application/pdf"
-    const mimeType = imageMimeType ?? (isPdf ? "application/pdf" : textMimeType)
-    if (!mimeType) {
-      toast.error(
-        t("chat.invalidFile", {
-          name: filename,
-        }),
-      )
-      continue
-    }
-
-    const isTextFile = !imageMimeType && !isPdf
-    const maxSize = isTextFile
-      ? MAX_CHAT_TEXT_SIZE_BYTES
-      : MAX_CHAT_BINARY_ATTACHMENT_SIZE_BYTES
-    if (file.size > maxSize) {
-      toast.error(
-        t("chat.fileTooLarge", {
-          name: filename,
-          size: isTextFile ? "1 MB" : "7 MB",
-        }),
-      )
-      continue
-    }
+    const format = checkChatFile(file, t, filename)
+    if (!format) continue
 
     try {
-      const normalizedFile = normalizeFileForDataUrl(file, filename, mimeType)
+      const normalizedFile = normalizeFileForDataUrl(
+        file,
+        filename,
+        format.mime,
+      )
       nextAttachments.push({
-        type: imageMimeType ? "image" : "file",
+        type: format.image ? "image" : "file",
         filename,
         url: await readFileAsDataUrl(normalizedFile),
-        contentType: mimeType,
+        contentType: format.mime,
       })
     } catch {
       toast.error(

@@ -9,8 +9,10 @@ import "./components/workbench/workbench.css"
 import { initializeAppearance } from "./hooks/use-theme"
 import "./i18n"
 import "./index.css"
+import { initializeDesktop } from "./lib/desktop"
 import { routeTree } from "./routeTree.gen"
 
+initializeDesktop()
 const queryClient = new QueryClient()
 
 const router = createRouter({

@@ -1,0 +1,93 @@
+package main
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPortableInstallPathPrecedence(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	tmp := filepath.Join(root, "cache", "tmp")
+	executable := filepath.Join(root, "bin", "picoclaw-desktop.exe")
+	for _, dir := range []string{data, tmp, filepath.Dir(executable)} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(data, "config.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(executable, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	incomplete := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(incomplete, "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(incomplete, "data", "config.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	noConfig := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(noConfig, "cache", "tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, executable, home, config, wantHome, wantTemp string
+	}{
+		{name: "existing portable installation", executable: executable, wantHome: data, wantTemp: tmp},
+		{name: "explicit home", executable: executable, home: filepath.Join(root, "custom")},
+		{name: "explicit configuration", executable: executable, config: filepath.Join(root, "other.json")},
+		{name: "outside bin directory", executable: filepath.Join(root, "picoclaw-desktop.exe")},
+		{name: "no installation cache", executable: filepath.Join(incomplete, "bin", "picoclaw-desktop.exe")},
+		{name: "no installation config", executable: filepath.Join(noConfig, "bin", "picoclaw-desktop.exe")},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			home, tempDir := portableInstallPaths(test.executable, test.home, test.config)
+			if home != test.wantHome || tempDir != test.wantTemp {
+				t.Fatalf("portable paths = (%q, %q), want (%q, %q)", home, tempDir, test.wantHome, test.wantTemp)
+			}
+		})
+	}
+}
+
+func TestCommandOptionsPreserveCoreDefaults(t *testing.T) {
+	opts, err := parseCommandOptions(nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.core.Host != nil || opts.core.Port != nil || opts.core.Public != nil || opts.startHidden || !opts.core.LocalAutoLogin {
+		t.Fatalf("unexpected default dashboard or startup overrides: %+v", opts)
+	}
+
+	opts, err = parseCommandOptions([]string{"-host", "::1", "-port", "18916", "-public=false", "-no-browser", "test.json"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.core.Host == nil || *opts.core.Host != "::1" || opts.core.Port == nil || *opts.core.Port != 18916 ||
+		opts.core.Public == nil || *opts.core.Public || opts.core.ConfigPath != "test.json" || !opts.startHidden || opts.core.LocalAutoLogin {
+		t.Fatalf("explicit dashboard or startup options were lost: %+v", opts)
+	}
+}
+
+func TestNativeDashboardLaunchOrigin(t *testing.T) {
+	tests := []struct {
+		origin    string
+		launchURL string
+		allowed   bool
+	}{
+		{"http://127.0.0.1:18800", "http://127.0.0.1:18800/launcher-auto-login?nonce=test", true},
+		{"http://[::1]:18800", "http://[::1]:18800/launcher-setup", true},
+		{"http://127.0.0.1:18800", "http://127.0.0.1:18801/launcher-setup", false},
+		{"http://127.0.0.1:18800", "http://127.0.0.1:18800@example.org/", false},
+		{"http://192.0.2.1:18800", "http://192.0.2.1:18800/launcher-setup", false},
+	}
+	for _, test := range tests {
+		if allowed := isLoopbackDashboard(test.origin, test.launchURL); allowed != test.allowed {
+			t.Errorf("isLoopbackDashboard(%q, %q) = %t, want %t", test.origin, test.launchURL, allowed, test.allowed)
+		}
+	}
+}

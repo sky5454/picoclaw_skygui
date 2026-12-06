@@ -1,55 +1,58 @@
-# PicoClaw WebGUI
+# PicoClaw Desktop and WebGUI
 
 English · [简体中文](README.md)
 
-`webgui/core` is an embeddable Go service. A browser launcher and a desktop window can share dashboard authentication, the management API, sessions, the WebSocket proxy, and gateway lifecycle management. The companion `picoclaw.exe gateway` process calls the model and runs tools.
+PicoClaw Desktop uses Wails v3 for its native window and system tray. The desktop window and browser share the same Go service, dashboard authentication, sessions, management API, and WebSocket. The companion `picoclaw.exe gateway` process calls the model and runs tools.
 
 | Directory | Responsibility |
 | --- | --- |
 | `core/` | Bind listeners, load configuration, serve authenticated management routes, and manage the gateway process |
-| `cmd/picoclaw-launcher/` | Own the browser and tray entry point, command-line flags, signals, logging, and executable updates |
-| `frontend/` | Vue 3 and Arco workbench hosting the existing React chat and administration pages. Go embeds the Vite build |
+| `cmd/picoclaw-desktop/` | Native window, system tray, single-instance handling, browser mode, and executable updates |
+| `desktopbridge/` | Native file dialogs and one-use file transfers for the trusted desktop window |
+| `frontend/` | Vue 3 and Arco workbench hosting the existing React chat and administration pages. The desktop executable embeds the Vite build |
 
 ## Build and run on Windows
 
-Install Git, Go 1.27.4 or newer, and Node.js with Corepack available. If your Node.js distribution omits Corepack, install it separately. Supported Node.js versions and the pinned pnpm version appear in [package.json](frontend/package.json).
+The build script supports Windows x64 and ARM64. Install Git, Go 1.27.4 or newer, and Node.js with Corepack. The desktop window requires the Microsoft Edge WebView2 Runtime. The Go module pins Wails v3. Supported Node.js versions and the pinned pnpm version appear in [package.json](frontend/package.json).
 
 Run these commands from the repository root. The script installs the locked frontend dependencies, builds the web assets, and compiles both Windows executables.
 
 ```powershell
 .\webgui\build.ps1
-.\webgui\build\picoclaw-launcher.exe
+.\webgui\build\picoclaw-desktop.exe
 ```
 
-The default dashboard address is `http://127.0.0.1:18800`. Set `PICOCLAW_HOME` to select the runtime data directory. Set the dashboard password on first launch. Exit the existing launcher before reusing its data directory. A parallel preview needs a separate directory, dashboard port, and gateway port.
+Set a dashboard password the first time you open the workbench. Closing the window leaves the app running in the system tray. Use the tray to reopen the window, open the web UI in your browser, or restart the gateway. Both clients can connect to the same running service simultaneously. **Quit** stops the desktop service and any gateway it started. Launching the executable again with the same data directory brings up the existing window.
 
-## Embed in a desktop window
+### Startup modes and data directory
 
-For local development, keep the Launcher running and run `corepack pnpm dev --port 5179 --strictPort` from `webgui/frontend`. Vite forwards the management API, media and WebSockets from the new workbench to port 18800. Sign in with the existing dashboard password. Saving source changes triggers a browser update. [Workbench](http://127.0.0.1:5179/) · [Theme packages](themes/README.md)
+```powershell
+# Set the data directory and open the desktop window
+$env:PICOCLAW_HOME = 'I:\PicoClaw\data'
+.\webgui\build\picoclaw-desktop.exe
 
-`core.Start` returns the URL to open in the local window. API requests and the WebSocket share the dashboard origin and authentication. The host owns the window, logging, and shutdown. Share one service instance per process. The example fits a desktop entry point in this Go module. A host in a separate Go module must carry over the replacement directives from this module's go.mod.
+# Start in the system tray and open the window later
+.\webgui\build\picoclaw-desktop.exe -start-hidden
 
-```go
-import (
-    "github.com/sky5454/picoclaw_skygui/webgui/core"
-    "github.com/sky5454/picoclaw_skygui/webgui/frontend"
-)
-
-func runWindow(showAndWait func(string) error) error {
-    files, err := frontend.Bundle()
-    if err != nil {
-        return err
-    }
-    server, err := core.Start(core.Options{Frontend: files, LocalAutoLogin: true})
-    if err != nil {
-        return err
-    }
-    defer server.Close()
-    return showAndWait(server.LaunchURL)
-}
+# Run the browser service and open the dashboard manually
+.\webgui\build\picoclaw-desktop.exe -console -no-browser
 ```
 
-`LaunchURL` can contain a single-use login credential. Pass it directly to the local view. Use `URL` when displaying the ordinary address. A host can supply its own `fs.FS` or omit `Frontend` for API-only use. Closing the service releases its listeners and reaps a gateway it started. An externally started gateway remains under its original owner's control. A host that supports executable updates supplies `Options.UpdateSelf`.
+The dashboard defaults to `http://127.0.0.1:18800`. Use `-console` for browser mode, which opens the default browser unless you pass `-no-browser`. In desktop mode, `-no-browser` is an alias for `-start-hidden`. Use `-host` and `-port` to override the listener. The desktop window requires a loopback dashboard address.
+
+For direct launch and launch at sign-in, an executable in `bin` uses the installation's `data` directory and puts temporary files in `cache/tmp` when `data/config.json` and `cache/tmp` already exist alongside `bin`. An explicit `PICOCLAW_HOME` or `PICOCLAW_CONFIG` takes precedence.
+
+Standard installations use `~/.picoclaw`. Set `PICOCLAW_HOME` to choose the data directory. The config file defaults to `config.json` in that directory. Use `PICOCLAW_CONFIG` or the final positional argument to select another config. Windows stores the WebView2 profile and cache in `desktop/webview2` under the data directory. Set `PICOCLAW_BINARY` to use a specific gateway executable. The default is `picoclaw.exe` next to the desktop executable. A parallel preview needs a separate data directory, dashboard port, and gateway port.
+
+### Native file actions and the browser
+
+The desktop window uses Wails native dialogs to select files and folders and choose where to save exports. File transfers use expiring, single-use credentials and require both dashboard authentication and the desktop window credential. Browser mode uses browser file selection, clipboard, and downloads where supported.
+
+`core.Start` returns the ordinary dashboard `URL` and a `LaunchURL` for the local view. The latter may contain a one-time login grant. The desktop host also adds an in-process credential to its window launch URL. Use the ordinary `URL` for logging and display.
+
+## Frontend development
+
+Start `picoclaw-desktop.exe -console -no-browser`, then run `corepack.cmd pnpm dev --port 5179 --strictPort` from `webgui/frontend`. Vite forwards the management API, media, and WebSocket to port 18800. Sign in to preview the workbench. Saving source changes triggers a browser update. [Workbench](http://127.0.0.1:5179/) · [Theme packages](themes/README.md)
 
 ## WebGUI branch origin
 
@@ -64,7 +67,7 @@ After the engine fork syncs with [afjcjsbx/picoclaw](https://github.com/afjcjsbx
 From `webgui`, run the Go and frontend suites with the following commands.
 
 ```powershell
-go test -p=2 -tags goolm,stdjson ./...
+go test -p=2 -tags production,goolm,stdjson ./...
 Push-Location frontend
 corepack.cmd pnpm exec vitest run --maxWorkers=1
 Pop-Location

@@ -20,7 +20,7 @@ func TestSelfUpdateBelongsToHost(t *testing.T) {
 	called := false
 	h.SetSelfUpdater(func(url, binary string) error {
 		called = true
-		if url != "" || binary != "picoclaw-launcher" {
+		if url != "" || binary != "" {
 			t.Errorf("unexpected update arguments: %q %q", url, binary)
 		}
 		return nil

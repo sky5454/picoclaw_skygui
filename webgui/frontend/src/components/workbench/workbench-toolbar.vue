@@ -2,6 +2,7 @@
 import Button from "@arco-design/web-vue/es/button"
 import Modal from "@arco-design/web-vue/es/modal"
 import Tooltip from "@arco-design/web-vue/es/tooltip"
+import { toast } from "sonner"
 import {
   computed,
   onMounted,
@@ -11,6 +12,8 @@ import {
   useId,
   useTemplateRef,
 } from "vue"
+import i18n from "@/i18n"
+import { desktop } from "@/lib/desktop"
 import type {
   ToolbarMenuItem,
   ToolbarPreferences,
@@ -167,7 +170,17 @@ function handleArrows(event: KeyboardEvent) {
 }
 
 function updateFullscreen() {
-  fullscreen.value = Boolean(document.fullscreenElement)
+  const app = desktop()
+  if (app) {
+    void app.fullscreen().then(
+      (active) => {
+        fullscreen.value = active
+      },
+      () => undefined,
+    )
+  } else {
+    fullscreen.value = Boolean(document.fullscreenElement)
+  }
 }
 
 onMounted(() => {
@@ -182,8 +195,9 @@ onMounted(() => {
   }
   if (props.workspace) {
     canFullscreen.value =
-      document.fullscreenEnabled &&
-      typeof document.documentElement.requestFullscreen === "function"
+      Boolean(desktop()) ||
+      (document.fullscreenEnabled &&
+        typeof document.documentElement.requestFullscreen === "function")
     updateFullscreen()
     document.addEventListener("fullscreenchange", updateFullscreen)
   }
@@ -197,10 +211,24 @@ onUnmounted(() => {
 
 async function toggleFullscreen() {
   try {
-    if (document.fullscreenElement) await document.exitFullscreen()
+    const app = desktop()
+    if (app) fullscreen.value = await app.fullscreen(true)
+    else if (document.fullscreenElement) await document.exitFullscreen()
     else await document.documentElement.requestFullscreen()
   } catch {
     updateFullscreen()
+    toast.error(i18n.t("desktopActions.fullscreenFailed"))
+  }
+}
+
+function openExternal(url: string) {
+  const app = desktop()
+  if (app) {
+    void app.openExternal(url).catch(() => {
+      toast.error(i18n.t("desktopActions.openExternalFailed"))
+    })
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer")
   }
 }
 
@@ -322,10 +350,10 @@ function select(value: string) {
       void toggleFullscreen()
       break
     case "docs":
-      window.open(DOCS, "_blank", "noopener,noreferrer")
+      openExternal(DOCS)
       break
     case "github":
-      window.open(GITHUB, "_blank", "noopener,noreferrer")
+      openExternal(GITHUB)
       break
     case "restart":
       restartGateway()

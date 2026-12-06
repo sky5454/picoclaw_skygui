@@ -174,6 +174,8 @@ func (h *Handler) handleWebSocketProxy() http.HandlerFunc {
 
 func (h *Handler) handlePicoMediaProxy() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// An attachment opened as a document must not inherit the dashboard's script or storage access.
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 		if !h.gatewayAvailableForProxy() {
 			logger.Warnf("Gateway not available for Pico media proxy")
 			http.Error(w, "Gateway not available", http.StatusServiceUnavailable)

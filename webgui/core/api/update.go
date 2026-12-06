@@ -38,17 +38,12 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	binary := req.Binary
-	if binary == "" {
-		binary = "picoclaw-launcher"
-	}
-
 	if h.updateSelf == nil {
 		w.WriteHeader(http.StatusNotImplemented)
 		_ = json.NewEncoder(w).Encode(updateResponse{Status: "error", Message: "this host manages its own updates"})
 		return
 	}
-	if err := h.updateSelf(req.URL, binary); err != nil {
+	if err := h.updateSelf(req.URL, req.Binary); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(updateResponse{Status: "error", Message: err.Error()})
 		return

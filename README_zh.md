@@ -1,6 +1,6 @@
 # PicoClaw Flutter UI
 
-Go 版 Web Launcher 的编译、运行和核心接口见 [WebGUI 说明](webgui/README.md)。
+Windows 上的 [Wails 桌面工作台和浏览器模式](webgui/README.md) 有独立的构建与运行说明。
 
 现代化跨平台UI客户端，用于管理`PicoClaw`服务。设计注重清晰度、无障碍访问、高对比度，以及适合电视/遥控器操作。
 

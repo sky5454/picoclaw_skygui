@@ -11,7 +11,7 @@ import { ImportDialog } from "./import-dialog"
 import { PageSkeleton } from "./page-skeleton"
 import { SkillsList } from "./skills-list"
 import { Stats } from "./stats"
-import { useSkillsPage } from "./use-skills-page"
+import { SKILL_IMPORT_ACCEPT, useSkillsPage } from "./use-skills-page"
 
 export function SkillsPage() {
   const { t } = useTranslation()
@@ -66,7 +66,7 @@ export function SkillsPage() {
             <input
               ref={importInputRef}
               type="file"
-              accept=".md,.zip,text/markdown,text/plain,application/zip,application/x-zip-compressed"
+              accept={SKILL_IMPORT_ACCEPT}
               className="hidden"
               onChange={handleImportFileChange}
             />

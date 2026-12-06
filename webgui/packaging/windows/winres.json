@@ -1,0 +1,12 @@
+{
+  "RT_GROUP_ICON": {
+    "#32512": {
+      "0000": "../../cmd/picoclaw-desktop/icon.ico"
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": "picoclaw-desktop.manifest"
+    }
+  }
+}

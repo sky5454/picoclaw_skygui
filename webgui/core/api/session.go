@@ -30,6 +30,7 @@ func (h *Handler) registerSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sessions/search", h.handleSearchSessions)
 	mux.HandleFunc("GET /api/sessions/{id}/usage", h.handleGetSessionUsage)
 	mux.HandleFunc("GET /api/sessions/{id}", h.handleGetSession)
+	mux.HandleFunc("PATCH /api/sessions/{id}", h.handleUpdateSessionPresentation)
 	mux.HandleFunc("POST /api/sessions/{id}/fork", h.handleForkSession)
 	mux.HandleFunc("DELETE /api/sessions/{id}", h.handleDeleteSession)
 }
@@ -64,6 +65,8 @@ type sessionListItem struct {
 	ForkedFrom   string `json:"forked_from,omitempty"`
 	ForkIndex    int    `json:"fork_index,omitempty"`
 	ForkDepth    int    `json:"fork_depth,omitempty"`
+	Pinned       bool   `json:"pinned,omitempty"`
+	Archived     bool   `json:"archived,omitempty"`
 }
 
 type sessionChatMessage struct {
@@ -1055,9 +1058,14 @@ func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 
 	items := []sessionListItem{}
 	seen := make(map[string]struct{})
+	showArchived := r.URL.Query().Get("archived") == "true"
 
 	if refs, findErr := h.findPicoJSONLSessions(dir); findErr == nil {
 		for _, ref := range refs {
+			presentation, _ := readSessionPresentation(dir, ref.ID)
+			if presentation.Archived != showArchived {
+				continue
+			}
 			sess, loadErr := h.readJSONLSession(dir, ref.Key)
 			if loadErr != nil || (isEmptySession(sess) && !sess.hasMetadata) {
 				continue
@@ -1068,12 +1076,23 @@ func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(ref.Key, cronSessionKeyPrefix) {
 				item.Title = cronSessionTitlePrefix + item.Title
 			}
+			if presentation.Title != "" {
+				item.Title = presentation.Title
+			}
+			item.Pinned = presentation.Pinned
+			item.Archived = presentation.Archived
 			items = append(items, item)
 		}
 	}
 
 	// Sort by updated descending (most recent first)
 	sort.Slice(items, func(i, j int) bool {
+		if items[i].Pinned != items[j].Pinned {
+			return items[i].Pinned
+		}
+		if items[i].Updated == items[j].Updated {
+			return items[i].ID < items[j].ID
+		}
 		return items[i].Updated > items[j].Updated
 	})
 
@@ -1189,6 +1208,11 @@ func (h *Handler) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	if contextUsage := latestSessionContextUsage(cfg, sess.Messages); contextUsage != nil {
 		response["context_usage"] = contextUsage
 	}
+	presentation, _ := readSessionPresentation(dir, ref.ID)
+	response["title"] = presentation.Title
+	response["pinned"] = presentation.Pinned
+	response["archived"] = presentation.Archived
+	response["can_fork"] = lastForkableSessionReply(messages) >= 0
 	json.NewEncoder(w).Encode(response)
 }
 
@@ -1227,9 +1251,10 @@ func (h *Handler) handleGetSessionUsage(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	parentID := r.PathValue("id")
 	var request struct {
-		MessageIndex int `json:"message_index"`
+		MessageIndex *int `json:"message_index"`
 	}
-	if parentID == "" || json.NewDecoder(r.Body).Decode(&request) != nil || request.MessageIndex < 0 {
+	if parentID == "" || json.NewDecoder(r.Body).Decode(&request) != nil ||
+		(request.MessageIndex != nil && *request.MessageIndex < 0) {
 		http.Error(w, "invalid fork request", http.StatusBadRequest)
 		return
 	}
@@ -1246,12 +1271,15 @@ func (h *Handler) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	}
 	h.hydrateForkDisplay(dir, &parent, toolFeedbackMaxArgsLength)
 	transcript := detailSessionMessages(parent.Messages, toolFeedbackMaxArgsLength)
-	if request.MessageIndex >= len(transcript) {
+	messageIndex := lastForkableSessionReply(transcript)
+	if request.MessageIndex != nil {
+		messageIndex = *request.MessageIndex
+	}
+	if messageIndex < 0 || messageIndex >= len(transcript) {
 		http.Error(w, "fork message not found", http.StatusBadRequest)
 		return
 	}
-	if transcript[request.MessageIndex].Role != "assistant" ||
-		(transcript[request.MessageIndex].Kind != "" && transcript[request.MessageIndex].Kind != "normal") {
+	if !isForkableSessionReply(transcript[messageIndex]) {
 		http.Error(w, "only assistant replies can be forked", http.StatusBadRequest)
 		return
 	}
@@ -1260,7 +1288,7 @@ func (h *Handler) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	visibleCount := 0
 	for i, msg := range parent.Messages {
 		visibleCount += len(detailSessionMessages([]providers.Message{msg}, toolFeedbackMaxArgsLength))
-		if visibleCount > request.MessageIndex {
+		if visibleCount > messageIndex {
 			cut = i
 			break
 		}
@@ -1304,7 +1332,7 @@ func (h *Handler) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	meta := memory.SessionMeta{
 		Key: key, Summary: parent.Summary, Count: len(messages),
 		CreatedAt: created, UpdatedAt: created, ForkedFrom: parentID,
-		ForkIndex: request.MessageIndex, ForkTitle: transcript[request.MessageIndex].Content,
+		ForkIndex: messageIndex, ForkTitle: transcript[messageIndex].Content,
 		ForkDepth: parent.ForkDepth + 1,
 	}
 	metaData, metaErr := json.Marshal(meta)
@@ -1320,7 +1348,20 @@ func (h *Handler) handleForkSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"id": id, "forked_from": parentID, "fork_index": request.MessageIndex})
+	json.NewEncoder(w).Encode(map[string]any{"id": id, "forked_from": parentID, "fork_index": messageIndex})
+}
+
+func lastForkableSessionReply(messages []sessionChatMessage) int {
+	for index := len(messages) - 1; index >= 0; index-- {
+		if isForkableSessionReply(messages[index]) {
+			return index
+		}
+	}
+	return -1
+}
+
+func isForkableSessionReply(message sessionChatMessage) bool {
+	return message.Role == "assistant" && (message.Kind == "" || message.Kind == "normal")
 }
 
 // handleDeleteSession deletes a specific session.
@@ -1339,6 +1380,8 @@ func (h *Handler) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sessionPresentationMu.Lock()
+	defer sessionPresentationMu.Unlock()
 	removed := false
 	if ref, err := h.findPicoJSONLSession(dir, sessionID); err == nil {
 		base := filepath.Join(dir, sanitizeSessionKey(ref.Key))
@@ -1351,6 +1394,9 @@ func (h *Handler) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			removed = true
+		}
+		if removed {
+			_ = os.Remove(sessionPresentationPath(dir, ref.ID))
 		}
 	}
 

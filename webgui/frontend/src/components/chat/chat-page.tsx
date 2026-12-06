@@ -4,16 +4,9 @@ import {
   IconArrowBackUp,
   IconChevronDown,
   IconGitFork,
-  IconLayoutColumns,
-  IconLayoutDashboard,
-  IconLayoutGrid,
-  IconLayoutRows,
-  IconLayoutSidebarRight,
   IconPlus,
-  IconX,
 } from "@tabler/icons-react"
-import type { TFunction } from "i18next"
-import { useAtom, useAtomValue } from "jotai"
+import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import {
   type ChangeEvent,
   Children,
@@ -31,7 +24,11 @@ import {
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
-import { forkSession, getSessionHistory } from "@/api/sessions"
+import {
+  type SessionDetail,
+  forkSession,
+  getSessionHistory,
+} from "@/api/sessions"
 import { ApprovalMessage } from "@/components/chat/approval-message"
 import { AssistantMessage } from "@/components/chat/assistant-message"
 import {
@@ -39,14 +36,20 @@ import {
   type ChatInputDisabledReason,
 } from "@/components/chat/chat-composer"
 import { ChatEmptyState } from "@/components/chat/chat-empty-state"
+import { ChatTitleActions } from "@/components/chat/chat-title-actions"
 import { CompactionIndicator } from "@/components/chat/compaction-indicator"
 import { ConversationNavigator } from "@/components/chat/conversation-navigator"
 import { FilePreviewPanel } from "@/components/chat/file-preview-panel"
 import { ModelSelector } from "@/components/chat/model-selector"
 import { ScrollToBottomButton } from "@/components/chat/scroll-to-bottom-button"
-import { SessionOverview } from "@/components/chat/session-overview"
 import { SessionInspector } from "@/components/chat/session-inspector"
-import { type InspectorView, contextViewsAtom, openContextSessionsAtom } from "@/components/chat/session-inspector-state"
+import {
+  type InspectorView,
+  contextViewsAtom,
+  openCompanionAtom,
+  openContextSessionsAtom,
+} from "@/components/chat/session-inspector-state"
+import { SessionOverview } from "@/components/chat/session-overview"
 import { toolArgumentPath } from "@/components/chat/session-overview-data"
 import { TypingIndicator } from "@/components/chat/typing-indicator"
 import { UserMessage } from "@/components/chat/user-message"
@@ -56,15 +59,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { WorkbenchIcon } from "@/components/workbench-icon"
 import {
   type ChatRenderItem,
@@ -85,7 +79,6 @@ import {
   pendingFollowUpsForSession,
   removePendingFollowUp,
 } from "@/features/chat/follow-up"
-import { loadSessionMessages } from "@/features/chat/history"
 import {
   CHAT_ATTACHMENT_ACCEPT,
   buildChatAttachments,
@@ -93,10 +86,7 @@ import {
   hasFileTransfer,
 } from "@/features/chat/image-input"
 import { getPromptHistory } from "@/features/chat/prompt-history"
-import {
-  mergeSplitConversations,
-  removeSplitConversation,
-} from "@/features/chat/split-groups"
+import { generateSessionId } from "@/features/chat/state"
 import {
   type ConversationUsageStats,
   lastReplyCacheHitRate,
@@ -114,9 +104,6 @@ import type {
   ChatMessage,
   CompactionMarker,
   ConnectionState,
-  SplitLayout,
-  SplitLayoutSizes,
-  SplitSessionState,
 } from "@/store/chat"
 import {
   composerFocusSignalAtom,
@@ -128,29 +115,10 @@ import {
   sessionStartedAtAtom,
   sessionTitlesAtom,
   splitConversationsAtom,
-  splitLayoutSizesAtom,
-  splitLayoutsAtom,
-  splitSessionStatesAtom,
 } from "@/store/chat"
 import type { GatewayState } from "@/store/gateway"
 
 import "./chat-workspace.css"
-
-const SPLIT_LAYOUTS: Array<{
-  value: SplitLayout
-  label: string
-  icon: typeof IconLayoutColumns
-}> = [
-  { value: "columns", label: "Columns", icon: IconLayoutColumns },
-  { value: "rows", label: "Rows", icon: IconLayoutRows },
-  { value: "grid", label: "Grid", icon: IconLayoutGrid },
-  { value: "bsp", label: "BSP", icon: IconLayoutDashboard },
-  {
-    value: "main-stack",
-    label: "Main and stack",
-    icon: IconLayoutSidebarRight,
-  },
-]
 
 let pendingFollowUpCounter = 0
 
@@ -221,298 +189,9 @@ function AssistantActivityGroup({
   )
 }
 
-function splitGroupKey(sessions: string[]) {
-  return [...sessions].sort().join("\u0000")
-}
-
-type SplitAxis = "columns" | "rows"
-
-interface SplitDivider {
-  axis: SplitAxis
-  index: number
-  style: React.CSSProperties
-}
-
-function getDefaultSplitSizes(
-  layout: SplitLayout,
-  count: number,
-): SplitLayoutSizes {
-  if (layout === "rows") {
-    return {
-      columns: [1],
-      rows: Array.from({ length: count }, () => 1 / count),
-    }
-  }
-
-  if (layout === "grid") {
-    const columns = Math.ceil(Math.sqrt(count))
-    const rows = Math.ceil(count / columns)
-    return {
-      columns: Array.from({ length: columns }, () => 1 / columns),
-      rows: Array.from({ length: rows }, () => 1 / rows),
-    }
-  }
-
-  if (layout === "main-stack") {
-    return {
-      columns: [1.65 / 2.65, 1 / 2.65],
-      rows: Array.from({ length: count - 1 }, () => 1 / (count - 1)),
-    }
-  }
-
-  if (layout === "bsp" && count === 3) {
-    return { columns: [0.5, 0.5], rows: [0.5, 0.5] }
-  }
-
-  if (layout === "bsp" && count >= 4) {
-    return { columns: [0.5, 0.25, 0.25], rows: [0.5, 0.5] }
-  }
-
-  return {
-    columns: Array.from({ length: count }, () => 1 / count),
-    rows: [1],
-  }
-}
-
-function normalizeSplitSizes(sizes: number[] | undefined, defaults: number[]) {
-  if (
-    !sizes ||
-    sizes.length !== defaults.length ||
-    sizes.some((size) => !Number.isFinite(size) || size <= 0)
-  ) {
-    return defaults
-  }
-  const total = sizes.reduce((sum, size) => sum + size, 0)
-  return sizes.map((size) => size / total)
-}
-
-function getSplitLayoutGeometry(
-  layout: SplitLayout,
-  count: number,
-  savedSizes?: SplitLayoutSizes,
-) {
-  const defaults = getDefaultSplitSizes(layout, count)
-  const sizes = {
-    columns: normalizeSplitSizes(savedSizes?.columns, defaults.columns),
-    rows: normalizeSplitSizes(savedSizes?.rows, defaults.rows),
-  }
-  const gridStyle: React.CSSProperties = {
-    gridTemplateColumns: sizes.columns
-      .map((size) => `minmax(0, ${size}fr)`)
-      .join(" "),
-    gridTemplateRows: sizes.rows
-      .map((size) => `minmax(0, ${size}fr)`)
-      .join(" "),
-  }
-  const paneStyles: Array<React.CSSProperties | undefined> = []
-  const dividers: SplitDivider[] = []
-  const columnOffset = (index: number) =>
-    `${sizes.columns.slice(0, index).reduce((sum, size) => sum + size, 0) * 100}%`
-  const rowOffset = (index: number) =>
-    `${sizes.rows.slice(0, index).reduce((sum, size) => sum + size, 0) * 100}%`
-  const addColumnDividers = (first = 1, last = sizes.columns.length - 1) => {
-    for (let index = first; index <= last; index += 1) {
-      dividers.push({
-        axis: "columns",
-        index: index - 1,
-        style: { left: columnOffset(index), top: 0, bottom: 0 },
-      })
-    }
-  }
-  const addRowDividers = (left = "0%") => {
-    for (let index = 1; index < sizes.rows.length; index += 1) {
-      dividers.push({
-        axis: "rows",
-        index: index - 1,
-        style: { top: rowOffset(index), left, right: 0 },
-      })
-    }
-  }
-
-  if (layout === "rows") {
-    addRowDividers()
-  } else if (layout === "grid") {
-    addColumnDividers()
-    addRowDividers()
-  } else if (layout === "main-stack") {
-    addColumnDividers()
-    addRowDividers(columnOffset(1))
-  } else if (layout === "bsp" && count === 3) {
-    addColumnDividers()
-    addRowDividers(columnOffset(1))
-  } else if (layout === "bsp" && count >= 4) {
-    addColumnDividers(1, 1)
-    dividers.push({
-      axis: "columns",
-      index: 1,
-      style: { left: columnOffset(2), top: rowOffset(1), bottom: 0 },
-    })
-    dividers.push({
-      axis: "rows",
-      index: 0,
-      style: { top: rowOffset(1), left: columnOffset(1), right: 0 },
-    })
-  } else {
-    addColumnDividers()
-  }
-
-  if (layout === "main-stack") {
-    paneStyles.push({ gridColumn: "1", gridRow: `1 / ${count}` })
-    for (let index = 0; index < count - 1; index += 1) {
-      paneStyles.push({ gridColumn: "2", gridRow: index + 1 })
-    }
-  } else if (layout === "bsp" && count === 3) {
-    paneStyles.push(
-      { gridColumn: "1", gridRow: "1 / 3" },
-      { gridColumn: "2", gridRow: "1" },
-      { gridColumn: "2", gridRow: "2" },
-    )
-  } else if (layout === "bsp" && count >= 4) {
-    paneStyles.push(
-      { gridColumn: "1", gridRow: "1 / 3" },
-      { gridColumn: "2 / 4", gridRow: "1" },
-      { gridColumn: "2", gridRow: "2" },
-      { gridColumn: "3", gridRow: "2" },
-    )
-  }
-
-  return { gridStyle, paneStyles, dividers, sizes }
-}
-
-const MIN_SPLIT_PANE_SIZE = 160
 const MIN_FILE_PREVIEW_PERCENT = 28
 const MAX_FILE_PREVIEW_PERCENT = 64
 const DEFAULT_FILE_PREVIEW_PERCENT = 100 / 2.6
-
-function resizeSplitSizes(
-  sizes: SplitLayoutSizes,
-  axis: SplitAxis,
-  index: number,
-  delta: number,
-  extent: number,
-): SplitLayoutSizes {
-  const tracks = [...sizes[axis]]
-  const pairSize = tracks[index] + tracks[index + 1]
-  const minimum = Math.min(
-    MIN_SPLIT_PANE_SIZE / Math.max(extent, 1),
-    pairSize / 2,
-  )
-  tracks[index] = Math.max(
-    minimum,
-    Math.min(pairSize - minimum, tracks[index] + delta),
-  )
-  tracks[index + 1] = pairSize - tracks[index]
-  return { ...sizes, [axis]: tracks }
-}
-
-interface SplitResizeHandleProps extends SplitDivider {
-  sizes: SplitLayoutSizes
-  onResize: (sizes: SplitLayoutSizes) => void
-  label: string
-}
-
-function SplitResizeHandle({
-  axis,
-  index,
-  style,
-  sizes,
-  onResize,
-  label,
-}: SplitResizeHandleProps) {
-  const dragRef = useRef<{
-    pointerId: number
-    position: number
-    extent: number
-    sizes: SplitLayoutSizes
-  } | null>(null)
-  const orientation = axis === "columns" ? "vertical" : "horizontal"
-  const currentSize = sizes[axis][index]
-
-  const getExtent = (element: HTMLElement) => {
-    const rect = element.parentElement?.getBoundingClientRect()
-    return rect ? (axis === "columns" ? rect.width : rect.height) : 0
-  }
-  const getPosition = (event: React.PointerEvent) =>
-    axis === "columns" ? event.clientX : event.clientY
-
-  return (
-    <div
-      role="separator"
-      aria-label={label}
-      aria-orientation={orientation}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(currentSize * 100)}
-      tabIndex={0}
-      style={style}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return
-        const extent = getExtent(event.currentTarget)
-        if (!extent) return
-        event.preventDefault()
-        event.currentTarget.setPointerCapture(event.pointerId)
-        dragRef.current = {
-          pointerId: event.pointerId,
-          position: getPosition(event),
-          extent,
-          sizes,
-        }
-      }}
-      onPointerMove={(event) => {
-        const drag = dragRef.current
-        if (!drag || drag.pointerId !== event.pointerId) return
-        const delta = (getPosition(event) - drag.position) / drag.extent
-        onResize(resizeSplitSizes(drag.sizes, axis, index, delta, drag.extent))
-      }}
-      onPointerUp={(event) => {
-        dragRef.current = null
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId)
-        }
-      }}
-      onPointerCancel={() => {
-        dragRef.current = null
-      }}
-      onLostPointerCapture={() => {
-        dragRef.current = null
-      }}
-      onKeyDown={(event) => {
-        const extent = getExtent(event.currentTarget)
-        const pairSize = currentSize + sizes[axis][index + 1]
-        const minimum = Math.min(
-          MIN_SPLIT_PANE_SIZE / Math.max(extent, 1),
-          pairSize / 2,
-        )
-        let delta: number
-        if (event.key === "Home") {
-          delta = minimum - currentSize
-        } else if (event.key === "End") {
-          delta = pairSize - minimum - currentSize
-        } else if (
-          (axis === "columns" && event.key === "ArrowLeft") ||
-          (axis === "rows" && event.key === "ArrowUp")
-        ) {
-          delta = -24 / Math.max(extent, 1)
-        } else if (
-          (axis === "columns" && event.key === "ArrowRight") ||
-          (axis === "rows" && event.key === "ArrowDown")
-        ) {
-          delta = 24 / Math.max(extent, 1)
-        } else {
-          return
-        }
-        event.preventDefault()
-        onResize(resizeSplitSizes(sizes, axis, index, delta, extent))
-      }}
-      className={`group focus-visible:ring-ring absolute z-20 flex touch-none items-center justify-center outline-none select-none focus-visible:ring-2 ${axis === "columns" ? "top-0 bottom-0 w-2 -translate-x-1/2 cursor-col-resize" : "right-0 left-0 h-2 -translate-y-1/2 cursor-row-resize"}`}
-    >
-      <span
-        aria-hidden="true"
-        className={`${axis === "columns" ? "h-full w-px" : "h-px w-full"} bg-border/70 group-hover:bg-primary group-focus-visible:bg-primary transition-colors`}
-      />
-    </div>
-  )
-}
 
 function resolveChatInputDisabledReason({
   hasDefaultModel,
@@ -570,347 +249,6 @@ function resolveChatInputDisabledReason({
   return null
 }
 
-interface SplitConversationViewProps {
-  sessions: string[]
-  layout: SplitLayout
-  activeSessionId: string
-  activeHistoryStart: number
-  hasHydratedActiveSession: boolean
-  sessionTitles: Record<string, string>
-  splitSessionStates: Record<string, SplitSessionState>
-  messages: ChatMessage[]
-  isTyping: boolean
-  isCompacting: boolean
-  compactionMarkers: CompactionMarker[]
-  renderMessages: (
-    messages: ChatMessage[],
-    sessionId: string,
-    historyStart: number,
-    isTyping: boolean,
-    isCompacting: boolean,
-    compactionMarkers: CompactionMarker[],
-    typingStartedAt?: number,
-  ) => React.ReactNode
-  sessionStartedAt: Record<string, number>
-  onActivate: (sessionId: string) => void
-  onRemove: (sessionId: string) => void
-  onScroll: (event: React.UIEvent<HTMLDivElement>) => void
-  activeEmptyState: React.ReactNode
-  t: TFunction
-}
-
-function SplitConversationView({
-  sessions,
-  layout,
-  activeSessionId,
-  activeHistoryStart,
-  hasHydratedActiveSession,
-  sessionTitles,
-  splitSessionStates,
-  messages,
-  isTyping,
-  isCompacting,
-  compactionMarkers,
-  renderMessages,
-  sessionStartedAt,
-  onActivate,
-  onRemove,
-  onScroll,
-  activeEmptyState,
-  t,
-}: SplitConversationViewProps) {
-  const [storedSizes, setStoredSizes] = useAtom(splitLayoutSizesAtom)
-  const sizeKey = `${splitGroupKey(sessions)}\u0001${layout}`
-  const { gridStyle, paneStyles, dividers, sizes } = getSplitLayoutGeometry(
-    layout,
-    sessions.length,
-    storedSizes[sizeKey],
-  )
-  const [history, setHistory] = useState<Record<string, ChatMessage[] | null>>(
-    {},
-  )
-  const activeSessionRef = useRef(activeSessionId)
-  const hydratedSessionRef = useRef(hasHydratedActiveSession)
-  const sessionSnapshotsRef = useRef(new Set<string>())
-  const sessionsKey = JSON.stringify(sessions)
-
-  useLayoutEffect(() => {
-    activeSessionRef.current = activeSessionId
-    hydratedSessionRef.current = hasHydratedActiveSession
-  }, [activeSessionId, hasHydratedActiveSession])
-
-  useEffect(() => {
-    let cancelled = false
-    for (const sessionId of JSON.parse(sessionsKey) as string[]) {
-      void loadSessionMessages(sessionId)
-        .then((page) => {
-          if (
-            cancelled ||
-            sessionSnapshotsRef.current.has(sessionId) ||
-            (sessionId === activeSessionRef.current &&
-              hydratedSessionRef.current)
-          ) {
-            return
-          }
-          initializeSplitSessionState(sessionId, page)
-          setHistory((current) => ({ ...current, [sessionId]: page.messages }))
-        })
-        .catch((error) => {
-          console.error("Failed to load split conversation:", error)
-          if (
-            cancelled ||
-            sessionSnapshotsRef.current.has(sessionId) ||
-            (sessionId === activeSessionRef.current &&
-              hydratedSessionRef.current)
-          ) {
-            return
-          }
-          setHistory((current) => ({ ...current, [sessionId]: null }))
-        })
-    }
-    return () => {
-      cancelled = true
-    }
-  }, [sessionsKey])
-
-  useEffect(() => {
-    if (!hasHydratedActiveSession) return
-    sessionSnapshotsRef.current.add(activeSessionId)
-    setHistory((current) => ({ ...current, [activeSessionId]: messages }))
-  }, [activeSessionId, hasHydratedActiveSession, messages])
-
-  return (
-    <div
-      className="relative grid h-full min-h-0 min-w-0 gap-0 overflow-hidden"
-      style={gridStyle}
-    >
-      {sessions.map((sessionId, index) => {
-        const isActive = sessionId === activeSessionId
-        const paneMessages =
-          isActive && hasHydratedActiveSession
-            ? messages
-            : (splitSessionStates[sessionId]?.messages ??
-              history[sessionId] ??
-              (isActive ? messages : undefined))
-        const title =
-          sessionTitles[sessionId] ||
-          t("chat.splitConversation", { number: index + 1 })
-
-        return (
-          <SplitConversationPane
-            key={sessionId}
-            sessionId={sessionId}
-            index={index}
-            title={title}
-            style={paneStyles[index]}
-            showActiveIndicator={sessions.length > 1}
-            messages={paneMessages ?? []}
-            historyStart={isActive ? activeHistoryStart : 0}
-            isLoaded={
-              (isActive && hasHydratedActiveSession) ||
-              sessionId in splitSessionStates ||
-              sessionId in history ||
-              (isActive && messages.length > 0)
-            }
-            isActive={isActive}
-            isTyping={
-              isActive
-                ? isTyping
-                : (splitSessionStates[sessionId]?.isTyping ?? false)
-            }
-            isCompacting={
-              isActive
-                ? isCompacting
-                : (splitSessionStates[sessionId]?.isCompacting ?? false)
-            }
-            compactionMarkers={
-              isActive
-                ? compactionMarkers
-                : (splitSessionStates[sessionId]?.compactionMarkers ?? [])
-            }
-            typingStartedAt={sessionStartedAt[sessionId]}
-            renderMessages={renderMessages}
-            onActivate={onActivate}
-            onRemove={onRemove}
-            onScroll={onScroll}
-            emptyContent={isActive ? activeEmptyState : null}
-            loadError={paneMessages === null}
-            t={t}
-          />
-        )
-      })}
-      {dividers.map((divider) => (
-        <SplitResizeHandle
-          key={`${divider.axis}-${divider.index}`}
-          {...divider}
-          sizes={sizes}
-          onResize={(nextSizes) =>
-            setStoredSizes((current) => ({ ...current, [sizeKey]: nextSizes }))
-          }
-          label={t("chat.resizeSplitPane", {
-            defaultValue: "Resize conversation panes",
-          })}
-        />
-      ))}
-    </div>
-  )
-}
-
-interface SplitConversationPaneProps {
-  sessionId: string
-  index: number
-  title: string
-  style?: React.CSSProperties
-  showActiveIndicator: boolean
-  messages: ChatMessage[]
-  historyStart: number
-  isLoaded: boolean
-  isActive: boolean
-  isTyping: boolean
-  isCompacting: boolean
-  compactionMarkers: CompactionMarker[]
-  typingStartedAt?: number
-  renderMessages: SplitConversationViewProps["renderMessages"]
-  onActivate: SplitConversationViewProps["onActivate"]
-  onRemove: SplitConversationViewProps["onRemove"]
-  onScroll: SplitConversationViewProps["onScroll"]
-  emptyContent: React.ReactNode
-  loadError: boolean
-  t: SplitConversationViewProps["t"]
-}
-
-function SplitConversationPane({
-  sessionId,
-  index,
-  title,
-  style,
-  showActiveIndicator,
-  messages,
-  historyStart,
-  isLoaded,
-  isActive,
-  isTyping,
-  isCompacting,
-  compactionMarkers,
-  typingStartedAt,
-  renderMessages,
-  onActivate,
-  onRemove,
-  onScroll,
-  emptyContent,
-  loadError,
-  t,
-}: SplitConversationPaneProps) {
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const stickToBottomRef = useRef(true)
-
-  useEffect(() => {
-    if (isLoaded && stickToBottomRef.current && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
-  }, [isLoaded, messages, isTyping, isCompacting, compactionMarkers])
-
-  return (
-    <section
-      aria-label={
-        isActive && showActiveIndicator
-          ? `${title}, ${index + 1}, ${t("chat.activeSplitPane", { defaultValue: "Active" })}`
-          : `${title}, ${index + 1}`
-      }
-      tabIndex={0}
-      style={style}
-      onClick={(event) => {
-        const target = event.target as HTMLElement
-        if (target.closest("[data-pane-close]")) return
-        if (!isActive) onActivate(sessionId)
-      }}
-      onFocusCapture={(event) => {
-        if (
-          !isActive &&
-          !(event.target as HTMLElement).closest("[data-pane-close]")
-        ) {
-          onActivate(sessionId)
-        }
-      }}
-      className="bg-background relative flex min-h-0 min-w-0 flex-col overflow-hidden"
-    >
-      <button
-        type="button"
-        data-pane-close
-        aria-label={t("chat.removeSplitPane")}
-        title={t("chat.removeSplitPane")}
-        onClick={() => onRemove(sessionId)}
-        className="text-muted-foreground hover:text-foreground bg-background/85 absolute top-12 right-1 z-30 rounded p-1"
-      >
-        <IconX className="size-4" />
-      </button>
-      {isActive && showActiveIndicator && (
-        <span
-          aria-hidden="true"
-          className="bg-foreground/35 pointer-events-none absolute bottom-3 left-1/2 z-20 h-[3px] w-9 -translate-x-1/2 rounded-full"
-        />
-      )}
-      <div
-        ref={scrollRef}
-        data-session-scroll={sessionId}
-        onScroll={onScroll}
-        onScrollCapture={(event) => {
-          const element = event.currentTarget
-          stickToBottomRef.current =
-            element.scrollHeight - element.scrollTop <=
-            element.clientHeight + 10
-        }}
-        className="pc-chat-workspace__scroll chat-scroll-fade min-h-0 flex-1"
-      >
-        {!isLoaded ? (
-          <div className="text-muted-foreground py-6 text-center text-sm">
-            {t("chat.loadingMore")}
-          </div>
-        ) : loadError ? (
-          <div className="text-muted-foreground py-6 text-center text-sm">
-            {t("chat.historyLoadFailed")}
-          </div>
-        ) : (
-          <div className="pc-chat-workspace__transcript">
-            {messages.length === 0 &&
-              !isTyping &&
-              !isCompacting &&
-              compactionMarkers.length === 0 &&
-              emptyContent}
-            {renderMessages(
-              messages,
-              sessionId,
-              historyStart,
-              isTyping,
-              isCompacting,
-              compactionMarkers,
-              typingStartedAt,
-            )}
-          </div>
-        )}
-      </div>
-      <ConversationNavigator
-        scrollRef={scrollRef}
-        label={t("chat.scrollNavigator", {
-          defaultValue: "Navigate conversation",
-        })}
-        messageLabel={(role, index, preview) =>
-          t(
-            role === "user"
-              ? "chat.jumpToUserMessage"
-              : "chat.jumpToAssistantMessage",
-            { index: index + 1, preview },
-          )
-        }
-      />
-      <ScrollToBottomButton
-        scrollRef={scrollRef}
-        label={t("chat.scrollToBottom", { defaultValue: "Scroll to bottom" })}
-      />
-    </section>
-  )
-}
-
 export function ChatPage() {
   const { t } = useTranslation()
   const titleId = useId()
@@ -927,7 +265,9 @@ export function ChatPage() {
   const [isAtBottom, setIsAtBottom] = useState(true)
   const drafts = useAtomValue(conversationDraftsAtom)
   const [pendingFollowUps, setPendingFollowUps] = useAtom(conversationQueueAtom)
-  const [openContextSessions, setOpenContextSessions] = useAtom(openContextSessionsAtom)
+  const [openContextSessions, setOpenContextSessions] = useAtom(
+    openContextSessionsAtom,
+  )
   const [contextViews, setContextViews] = useAtom(contextViewsAtom)
   const [filePreviewPercent, setFilePreviewPercent] = useState(
     DEFAULT_FILE_PREVIEW_PERCENT,
@@ -940,11 +280,10 @@ export function ChatPage() {
     percent: number
   } | null>(null)
   const [isDragActive, setIsDragActive] = useState(false)
-  const [forkedFrom, setForkedFrom] = useState<string>()
-  const [forkIndex, setForkIndex] = useState(0)
+  const [sessionDetail, setSessionDetail] = useState<SessionDetail>()
+  const openCompanion = useSetAtom(openCompanionAtom)
   const pendingReturnIndexRef = useRef<number | null>(null)
-  const [splitGroups, setSplitGroups] = useAtom(splitConversationsAtom)
-  const [splitLayouts, setSplitLayouts] = useAtom(splitLayoutsAtom)
+  const splitGroups = useAtomValue(splitConversationsAtom)
   const [pendingScrollTarget, setPendingScrollTarget] = useAtom(
     pendingScrollTargetAtom,
   )
@@ -958,7 +297,6 @@ export function ChatPage() {
     setComposerFocusSignal(0)
   }, [setComposerFocusSignal])
   const sessionTitles = useAtomValue(sessionTitlesAtom)
-  const splitSessionStates = useAtomValue(splitSessionStatesAtom)
   const sessionRunning = useAtomValue(sessionRunningAtom)
   const sessionStartedAt = useAtomValue(sessionStartedAtAtom)
 
@@ -978,6 +316,10 @@ export function ChatPage() {
     loadOlderHistory,
     newChat,
   } = usePicoChat()
+  const detail =
+    sessionDetail?.id === activeSessionId ? sessionDetail : undefined
+  const forkedFrom = detail?.forked_from
+  const forkIndex = detail?.fork_index ?? 0
   const { input, attachments } =
     drafts.get(activeSessionId) ?? emptyConversationDraft
   const setInput = useCallback(
@@ -1001,8 +343,13 @@ export function ChatPage() {
     updateConversationDraft(activeSessionId, () => emptyConversationDraft)
 
   const contextView = contextViews[activeSessionId]
-  const contextVisibility = openContextSessions.has(activeSessionId) ? "open" : "closed"
-  const setContextVisibility = (visibility: "open" | "closed", sessionId = activeSessionId) => {
+  const contextVisibility = openContextSessions.has(activeSessionId)
+    ? "open"
+    : "closed"
+  const setContextVisibility = (
+    visibility: "open" | "closed",
+    sessionId = activeSessionId,
+  ) => {
     setOpenContextSessions((current) => {
       const shouldOpen = visibility === "open"
       if (current.has(sessionId) === shouldOpen) return current
@@ -1038,23 +385,7 @@ export function ChatPage() {
   const activeSplitGroup = splitGroups.find((group) =>
     group.includes(activeSessionId),
   )
-  const activeSplitLayout = activeSplitGroup
-    ? (splitLayouts[splitGroupKey(activeSplitGroup)] ?? "columns")
-    : "columns"
-  const ActiveSplitLayoutIcon =
-    SPLIT_LAYOUTS.find((option) => option.value === activeSplitLayout)?.icon ??
-    IconLayoutColumns
-  const getActiveScroller = useCallback(() => {
-    const root = scrollRef.current
-    if (!root) return null
-    if (root.dataset.sessionScroll === activeSessionId) return root
-    return (
-      Array.from(
-        root.querySelectorAll<HTMLDivElement>("[data-session-scroll]"),
-      ).find((element) => element.dataset.sessionScroll === activeSessionId) ??
-      null
-    )
-  }, [activeSessionId])
+  const getActiveScroller = useCallback(() => scrollRef.current, [])
 
   useLayoutEffect(() => {
     const workspace = workspaceRef.current
@@ -1064,15 +395,19 @@ export function ChatPage() {
     // Classic scrollbars use two real gutters. Overlay scrollbars take no
     // width. Measure the scroller's own gutter to line up the composer.
     const syncGutter = () => {
-      const inlineGutter = Math.max(0, scroller.offsetWidth - scroller.clientWidth) / 2
-      workspace.style.setProperty("--pc-chat-shared-gutter", `${inlineGutter}px`)
+      const inlineGutter =
+        Math.max(0, scroller.offsetWidth - scroller.clientWidth) / 2
+      workspace.style.setProperty(
+        "--pc-chat-shared-gutter",
+        `${inlineGutter}px`,
+      )
     }
     syncGutter()
     if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(syncGutter)
     observer.observe(scroller)
     return () => observer.disconnect()
-  }, [activeSplitGroup, getActiveScroller])
+  }, [activeSessionId, getActiveScroller])
 
   const slashCommands = useSlashCommands()
   const { state: gwState } = useGateway()
@@ -1139,7 +474,10 @@ export function ChatPage() {
     const focused = document.activeElement
     if (sessionId !== activeSessionId) await switchSession(sessionId)
     fileReturnFocusRef.current = focused instanceof HTMLElement ? focused : null
-    setContextViews((views) => ({ ...views, [sessionId]: { kind: "file", path } }))
+    setContextViews((views) => ({
+      ...views,
+      [sessionId]: { kind: "file", path },
+    }))
     setContextVisibility("open", sessionId)
     focusContextBackForKeyboard(focused)
   }
@@ -1169,12 +507,17 @@ export function ChatPage() {
 
   function focusContextBackForKeyboard(origin: Element | null) {
     if (!origin?.matches(":focus-visible")) return
-    requestAnimationFrame(() => workspaceRef.current?.querySelector<HTMLButtonElement>("[data-chat-overview-back]")?.focus())
+    requestAnimationFrame(() =>
+      workspaceRef.current
+        ?.querySelector<HTMLButtonElement>("[data-chat-overview-back]")
+        ?.focus(),
+    )
   }
 
   const openInspector = (view: InspectorView) => {
     const focused = document.activeElement
-    inspectorReturnFocusRef.current = focused instanceof HTMLElement ? focused : null
+    inspectorReturnFocusRef.current =
+      focused instanceof HTMLElement ? focused : null
     setContextViews((views) => ({ ...views, [activeSessionId]: view }))
     setContextVisibility("open")
     focusContextBackForKeyboard(focused)
@@ -1239,14 +582,11 @@ export function ChatPage() {
   useEffect(() => {
     if (!hasHydratedActiveSession) return
     let cancelled = false
-    setForkedFrom(undefined)
-    setForkIndex(0)
     void getSessionHistory(activeSessionId)
       .then((detail) => {
         if (!cancelled) {
           setSessionHistoryError(undefined)
-          setForkedFrom(detail.forked_from)
-          setForkIndex(detail.fork_index ?? 0)
+          setSessionDetail(detail)
         }
       })
       .catch(() => {
@@ -1257,7 +597,7 @@ export function ChatPage() {
     return () => {
       cancelled = true
     }
-  }, [activeSessionId, hasHydratedActiveSession])
+  }, [activeSessionId, hasHydratedActiveSession, isAgentRunning])
 
   useEffect(() => {
     const index = pendingReturnIndexRef.current
@@ -1586,7 +926,6 @@ export function ChatPage() {
   }
 
   useEffect(() => {
-    if (activeSplitGroup) return
     const activeScroller = getActiveScroller()
     if (activeScroller) {
       if (isAtBottom) {
@@ -1600,7 +939,6 @@ export function ChatPage() {
     isCompacting,
     compactionMarkers,
     isAtBottom,
-    activeSplitGroup,
     getActiveScroller,
   ])
 
@@ -1723,7 +1061,8 @@ export function ChatPage() {
   }
 
   const appendFiles = async (
-    source: readonly File[] | ((signal: AbortSignal) => Promise<readonly File[]>),
+    source:
+      readonly File[] | ((signal: AbortSignal) => Promise<readonly File[]>),
   ) => {
     if (!canInput) return
 
@@ -1833,58 +1172,18 @@ export function ChatPage() {
     activeSessionId,
   )
 
-  const handleRemoveSplitPane = (sessionId: string) => {
-    const remaining = activeSplitGroup?.filter((id) => id !== sessionId)
-    const removePane = () =>
-      setSplitGroups((groups) => removeSplitConversation(groups, sessionId))
-
-    if (sessionId === activeSessionId && remaining?.[0]) {
-      setIsAtBottom(true)
-      void switchSession(remaining[0]).finally(removePane)
-      return
-    }
-    removePane()
-  }
-
-  const handleAddSplitPane = async (
-    layout: SplitLayout = activeSplitLayout,
-  ) => {
-    if (activeSplitGroup && activeSplitGroup.length >= 4) return
-
-    const newSessionId = await newChat(true)
-    if (!newSessionId) return
-
-    const nextGroup = [...(activeSplitGroup ?? [activeSessionId]), newSessionId]
-    setSplitGroups((groups) =>
-      mergeSplitConversations(groups, newSessionId, activeSessionId),
+  const activeEmptyState =
+    modelLoadState === "loading" ||
+    (!hasDefaultModel && modelLoadState === "error") ? null : (
+      <ChatEmptyState
+        hasAvailableModels={hasAvailableModels}
+        defaultModelName={defaultModelName}
+        isConnected={isGatewayRunning}
+      />
     )
-    setSplitLayouts((layouts) => ({
-      ...layouts,
-      [splitGroupKey(nextGroup)]: layout,
-    }))
-  }
-
-  const handleSplitLayoutChange = (value: string) => {
-    const layout = value as SplitLayout
-    if (!activeSplitGroup) {
-      void handleAddSplitPane(layout)
-      return
-    }
-    setSplitLayouts((layouts) => ({
-      ...layouts,
-      [splitGroupKey(activeSplitGroup)]: layout,
-    }))
-  }
-
-  const activeEmptyState = modelLoadState === "loading" || (!hasDefaultModel && modelLoadState === "error") ? null : (
-    <ChatEmptyState
-      hasAvailableModels={hasAvailableModels}
-      defaultModelName={defaultModelName}
-      isConnected={isGatewayRunning}
-    />
-  )
 
   const title =
+    detail?.title?.trim() ||
     sessionTitles[activeSessionId]?.trim() ||
     messages
       .find(
@@ -1926,7 +1225,9 @@ export function ChatPage() {
     id,
     title:
       sessionTitles[id]?.trim() ||
-      (id === forkedFrom ? t("sessionInspector.parent") : t("chat.splitConversation", { number: index + 1 })),
+      (id === forkedFrom
+        ? t("sessionInspector.parent")
+        : t("chat.splitConversation", { number: index + 1 })),
   }))
 
   return (
@@ -1959,49 +1260,34 @@ export function ChatPage() {
               </span>
             </div>
             <div className="pc-chat-workspace__actions">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t("chat.paneLayout")}
-                    title={t("chat.paneLayout")}
-                    className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
-                  >
-                    <ActiveSplitLayoutIcon className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuLabel>{t("chat.paneLayout")}</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuRadioGroup
-                    value={activeSplitGroup ? activeSplitLayout : ""}
-                    onValueChange={handleSplitLayoutChange}
-                  >
-                    {SPLIT_LAYOUTS.map(({ value, label, icon: LayoutIcon }) => (
-                      <DropdownMenuRadioItem key={value} value={value}>
-                        <LayoutIcon className="size-4" />
-                        {t(`chat.splitLayouts.${value}`, {
-                          defaultValue: label,
-                        })}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                disabled={activeSplitGroup?.length === 4}
-                aria-label={t("chat.addSplitPane")}
-                title={t("chat.addSplitPane")}
-                onClick={() => void handleAddSplitPane()}
-                className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
-              >
-                <IconPlus className="size-4" />
-              </Button>
+              <ChatTitleActions
+                key={activeSessionId}
+                id={activeSessionId}
+                title={title}
+                presentation={detail ?? {}}
+                persisted={Boolean(detail)}
+                canCopy={Boolean(detail?.total)}
+                working={isAgentRunning || isCompacting}
+                canFork={Boolean(detail?.can_fork)}
+                onUpdated={(value) =>
+                  setSessionDetail((current) =>
+                    current?.id === activeSessionId
+                      ? { ...current, ...value }
+                      : current,
+                  )
+                }
+                onOpenRight={async () => {
+                  const next = await newChat(true)
+                  if (next && getChatState().activeSessionId === next) {
+                    openCompanion(next, { id: activeSessionId, title })
+                    requestAnimationFrame(() =>
+                      closeContextRef.current?.focus(),
+                    )
+                  }
+                }}
+                onNew={() => newChat(true)}
+                onSwitch={switchSession}
+              />
               <Button
                 ref={openContextRef}
                 type="button"
@@ -2014,7 +1300,10 @@ export function ChatPage() {
                 aria-expanded={false}
                 onClick={(event) => {
                   setContextVisibility("open")
-                  if (event.detail === 0) requestAnimationFrame(() => closeContextRef.current?.focus())
+                  if (event.detail === 0)
+                    requestAnimationFrame(() =>
+                      closeContextRef.current?.focus(),
+                    )
                 }}
               >
                 <WorkbenchIcon name="list" />
@@ -2044,90 +1333,63 @@ export function ChatPage() {
             </div>
           )}
 
-          {activeSplitGroup ? (
-            <div ref={scrollRef} className="min-h-0 flex-1 overflow-hidden">
-              <SplitConversationView
-                sessions={activeSplitGroup}
-                layout={activeSplitLayout}
-                activeSessionId={activeSessionId}
-                activeHistoryStart={historyStart}
-                hasHydratedActiveSession={hasHydratedActiveSession}
-                sessionTitles={sessionTitles}
-                splitSessionStates={splitSessionStates}
-                messages={messages}
-                isTyping={isTyping}
-                isCompacting={isCompacting}
-                compactionMarkers={compactionMarkers}
-                renderMessages={renderMessages}
-                sessionStartedAt={sessionStartedAt}
-                onActivate={(sessionId) => {
-                  void switchSession(sessionId)
-                }}
-                onRemove={handleRemoveSplitPane}
-                onScroll={handleScroll}
-                activeEmptyState={activeEmptyState}
-                t={t}
-              />
-            </div>
-          ) : (
-            <div className="relative flex min-h-0 flex-1">
-              <div
-                ref={scrollRef}
-                data-session-scroll={activeSessionId}
-                onScroll={handleScroll}
-                className="pc-chat-workspace__scroll chat-scroll-fade"
-              >
-                <div className="pc-chat-workspace__transcript">
-                  {!hasHydratedActiveSession ? (
-                    <p role="status" className="pc-chat-context__notice">
-                      {t("chat.workspace.loading")}
+          <div className="relative flex min-h-0 flex-1">
+            <div
+              ref={scrollRef}
+              data-session-scroll={activeSessionId}
+              onScroll={handleScroll}
+              className="pc-chat-workspace__scroll chat-scroll-fade"
+            >
+              <div className="pc-chat-workspace__transcript">
+                {!hasHydratedActiveSession ? (
+                  <p role="status" className="pc-chat-context__notice">
+                    {t("chat.workspace.loading")}
+                  </p>
+                ) : messages.length === 0 &&
+                  !isTyping &&
+                  !isCompacting &&
+                  compactionMarkers.length === 0 ? (
+                  sessionHistoryError === activeSessionId &&
+                  sessionTitles[activeSessionId] ? (
+                    <p role="alert" className="pc-chat-context__notice">
+                      {t("chat.historyLoadFailed")}
                     </p>
-                  ) : messages.length === 0 &&
-                    !isTyping &&
-                    !isCompacting &&
-                    compactionMarkers.length === 0 ? (
-                    sessionHistoryError === activeSessionId &&
-                    sessionTitles[activeSessionId] ? (
-                      <p role="alert" className="pc-chat-context__notice">
-                        {t("chat.historyLoadFailed")}
-                      </p>
-                    ) : (
-                      activeEmptyState
-                    )
-                  ) : null}
-                  {renderMessages(
-                    messages,
-                    activeSessionId,
-                    historyStart,
-                    isTyping,
-                    isCompacting,
-                    compactionMarkers.map((marker) => ({ ...marker })),
-                    sessionStartedAt[activeSessionId],
-                  )}
-                </div>
-              </div>
-              <ConversationNavigator
-                scrollRef={scrollRef}
-                label={t("chat.scrollNavigator", {
-                  defaultValue: "Navigate conversation",
-                })}
-                messageLabel={(role, index, preview) =>
-                  t(
-                    role === "user"
-                      ? "chat.jumpToUserMessage"
-                      : "chat.jumpToAssistantMessage",
-                    { index: index + 1, preview },
+                  ) : (
+                    activeEmptyState
                   )
-                }
-              />
-              <ScrollToBottomButton
-                scrollRef={scrollRef}
-                label={t("chat.scrollToBottom", {
-                  defaultValue: "Scroll to bottom",
-                })}
-              />
+                ) : null}
+                {renderMessages(
+                  messages,
+                  activeSessionId,
+                  historyStart,
+                  isTyping,
+                  isCompacting,
+                  compactionMarkers.map((marker) => ({ ...marker })),
+                  sessionStartedAt[activeSessionId],
+                )}
+              </div>
             </div>
-          )}
+            <ConversationNavigator
+              scrollRef={scrollRef}
+              label={t("chat.scrollNavigator", {
+                defaultValue: "Navigate conversation",
+              })}
+              messageLabel={(role, index, preview) =>
+                t(
+                  role === "user"
+                    ? "chat.jumpToUserMessage"
+                    : "chat.jumpToAssistantMessage",
+                  { index: index + 1, preview },
+                )
+              }
+            />
+            <ScrollToBottomButton
+              scrollRef={scrollRef}
+              label={t("chat.scrollToBottom", {
+                defaultValue: "Scroll to bottom",
+              })}
+            />
+          </div>
 
           <input
             key={`attachments-${activeSessionId}`}
@@ -2285,23 +1547,48 @@ export function ChatPage() {
                 {t("chat.workspace.overview")}
               </h2>
             )}
-            <Button
-              ref={closeContextRef}
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 rounded-md"
-              aria-label={t("chat.workspace.closeOverview")}
-              title={t("chat.workspace.closeOverview")}
-              aria-controls={contextId}
-              aria-expanded
-              onClick={() => {
-                setContextVisibility("closed")
-                requestAnimationFrame(() => openContextRef.current?.focus())
-              }}
-            >
-              <WorkbenchIcon name="menu-fold" />
-            </Button>
+            <div className="pc-chat-workspace__actions">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 rounded-md"
+                aria-label={t("chatActions.newCompanion")}
+                title={t("chatActions.newCompanion")}
+                onClick={() => {
+                  const id = generateSessionId()
+                  initializeSplitSessionState(id, {
+                    messages: [],
+                    start: 0,
+                    hasMore: false,
+                  })
+                  openCompanion(activeSessionId, {
+                    id,
+                    title: t("chat.newChat"),
+                  })
+                  requestAnimationFrame(() => closeContextRef.current?.focus())
+                }}
+              >
+                <IconPlus aria-hidden="true" className="size-4" />
+              </Button>
+              <Button
+                ref={closeContextRef}
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 rounded-md"
+                aria-label={t("chat.workspace.closeOverview")}
+                title={t("chat.workspace.closeOverview")}
+                aria-controls={contextId}
+                aria-expanded
+                onClick={() => {
+                  setContextVisibility("closed")
+                  requestAnimationFrame(() => openContextRef.current?.focus())
+                }}
+              >
+                <WorkbenchIcon name="menu-fold" />
+              </Button>
+            </div>
           </header>
           {filePreviewPath && (
             <FilePreviewPanel
@@ -2310,12 +1597,20 @@ export function ChatPage() {
             />
           )}
           {inspectorView && !filePreviewPath && (
-            <SessionInspector view={inspectorView} messages={messages} onOpenMain={(id) => {
-              setIsAtBottom(true)
-              void switchSession(id)
-            }} onJumpToActivity={handleJumpToActivity} />
+            <SessionInspector
+              view={inspectorView}
+              messages={messages}
+              onOpenMain={(id) => {
+                setIsAtBottom(true)
+                void switchSession(id)
+              }}
+              onJumpToActivity={handleJumpToActivity}
+            />
           )}
-          <div className="pc-inspector__overview" hidden={Boolean(filePreviewPath || inspectorView)}>
+          <div
+            className="pc-inspector__overview"
+            hidden={Boolean(filePreviewPath || inspectorView)}
+          >
             <SessionOverview
               key={activeSessionId}
               messages={messages}
@@ -2326,8 +1621,15 @@ export function ChatPage() {
                 void handleOpenFile(path)
               }}
               onOpenConversation={(id) => {
-                const related = relatedSessions.find((session) => session.id === id)
-                if (related) openInspector({ ...related, kind: "conversation", grouped: activeSplitGroup?.includes(id) === true })
+                const related = relatedSessions.find(
+                  (session) => session.id === id,
+                )
+                if (related)
+                  openInspector({
+                    ...related,
+                    kind: "conversation",
+                    grouped: activeSplitGroup?.includes(id) === true,
+                  })
               }}
               onOpenAgent={() => openInspector({ kind: "agent" })}
               onOpenWeb={(snapshot) => openInspector({ kind: "web", snapshot })}

@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/alert-dialog"
 
 interface DeleteSessionDialogProps {
-  session: SessionSummary | null
+  session: Pick<SessionSummary, "id" | "title"> | null
   onClose: () => void
   onDelete: (id: string) => Promise<boolean>
   onDeleted: (id: string) => void
@@ -40,8 +40,8 @@ export function DeleteSessionDialog({
     try {
       if (await onDelete(session.id)) {
         onDeleted(session.id)
+        onClose()
       }
-      onClose()
     } finally {
       setDeleting(false)
     }

@@ -15,6 +15,7 @@ import {
   WorkbenchNavigation,
   type WorkbenchNavigationScope,
 } from "@/components/app-sidebar"
+import { contextViewsAtom } from "@/components/chat/session-inspector-state"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import {
   clearConversationWork,
@@ -257,53 +258,26 @@ describe("WorkbenchNavigation", () => {
     await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull())
   })
 
-  it("persists the existing conversation group when a session is dropped", async () => {
+  it("opens a history conversation in the right pane without switching the main chat", async () => {
     const { store } = await renderNavigation()
-    const source = await screen.findByRole("button", {
-      name: /^Implement queue/,
-    })
-    const target = screen.getByRole("button", { name: /^Review build results/ })
-    const contents = new Map<string, string>()
-    const dataTransfer = {
-      get types() {
-        return [...contents.keys()]
-      },
-      getData: (type: string) => contents.get(type),
-      setData: (type: string, data: string) => contents.set(type, data),
-    }
-    fireEvent.dragStart(source, { dataTransfer })
-    fireEvent.dragOver(target, { dataTransfer })
-    fireEvent.drop(target, { dataTransfer })
-
-    await waitFor(() =>
-      expect(store.get(splitConversationsAtom)).toEqual([
-        ["pico-unread", "pico-current"],
-      ]),
-    )
-    expect(mocks.switchSession).toHaveBeenCalledWith("pico-unread")
-  })
-
-  it("offers a keyboard alternative to dragging conversations into a group", async () => {
-    const { store } = await renderNavigation()
-    const actions = await screen.findByRole("button", {
-      name: "Actions for Implement queue",
+    const row = await screen.findByRole("button", { name: /^Implement queue/ })
+    expect(row).not.toHaveAttribute("draggable")
+    const actions = screen.getByRole("button", {
+      name: "Actions for Review build results",
     })
     actions.focus()
     fireEvent.keyDown(actions, { key: "Enter" })
-    fireEvent.click(
-      await screen.findByRole("menuitem", {
-        name: "Group with another conversation",
-      }),
-    )
-    expect(
-      await screen.findByText("Choose another conversation to group."),
-    ).toBeInTheDocument()
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Review build results/ }),
-    )
-    expect(store.get(splitConversationsAtom)).toEqual([
-      ["pico-unread", "pico-current"],
-    ])
+    const openIn = await screen.findByRole("menuitem", { name: "Open in" })
+    openIn.focus()
+    fireEvent.keyDown(openIn, { key: "ArrowRight" })
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Right pane" }))
+    expect(store.get(contextViewsAtom)["pico-current"]).toEqual({
+      kind: "conversation",
+      id: "pico-unread",
+      title: "Review build results",
+      grouped: true,
+    })
+    expect(mocks.switchSession).not.toHaveBeenCalled()
   })
 
   it("requires confirmation before deleting a real session", async () => {

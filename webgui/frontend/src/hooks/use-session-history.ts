@@ -9,58 +9,69 @@ const LIMIT = 20
 interface UseSessionHistoryOptions {
   activeSessionId: string
   onDeletedActiveSession: () => void
+  archived?: boolean
 }
 
 export function useSessionHistory({
   activeSessionId,
   onDeletedActiveSession,
+  archived = false,
 }: UseSessionHistoryOptions) {
   const { t } = useTranslation()
   const observerRef = useRef<HTMLDivElement>(null)
   const offsetRef = useRef(0)
+  const requestId = useRef(0)
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [hasMore, setHasMore] = useState(true)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState(false)
 
-  const loadSessions = useCallback(async (reset = true) => {
-    try {
-      const currentOffset = reset ? 0 : offsetRef.current
-      if (reset) {
+  const loadSessions = useCallback(
+    async (reset = true) => {
+      const id = ++requestId.current
+      try {
+        const currentOffset = reset ? 0 : offsetRef.current
+        if (reset) {
+          setLoadError(false)
+          setHasMore(true)
+          offsetRef.current = 0
+        }
+        setIsLoadingMore(true)
+
+        const data = archived
+          ? await getSessions(currentOffset, LIMIT, true)
+          : await getSessions(currentOffset, LIMIT)
+        if (id !== requestId.current) return
         setLoadError(false)
-        setHasMore(true)
-        offsetRef.current = 0
-      }
-      setIsLoadingMore(true)
 
-      const data = await getSessions(currentOffset, LIMIT)
-      setLoadError(false)
+        if (data.length < LIMIT) {
+          setHasMore(false)
+        }
 
-      if (data.length < LIMIT) {
-        setHasMore(false)
-      }
+        if (reset) {
+          setSessions(data)
+        } else {
+          setSessions((prev) => {
+            const existingIds = new Set(prev.map((s) => s.id))
+            const newItems = data.filter((s) => !existingIds.has(s.id))
+            return [...prev, ...newItems]
+          })
+        }
 
-      if (reset) {
-        setSessions(data)
-      } else {
-        setSessions((prev) => {
-          const existingIds = new Set(prev.map((s) => s.id))
-          const newItems = data.filter((s) => !existingIds.has(s.id))
-          return [...prev, ...newItems]
-        })
+        offsetRef.current = currentOffset + data.length
+      } catch (err) {
+        if (id !== requestId.current) return
+        console.error("Failed to fetch session history:", err)
+        setLoadError(true)
+        if (!reset) {
+          setHasMore(false)
+        }
+      } finally {
+        if (id === requestId.current) setIsLoadingMore(false)
       }
-
-      offsetRef.current = currentOffset + data.length
-    } catch (err) {
-      console.error("Failed to fetch session history:", err)
-      setLoadError(true)
-      if (!reset) {
-        setHasMore(false)
-      }
-    } finally {
-      setIsLoadingMore(false)
-    }
-  }, [])
+    },
+    [archived],
+  )
 
   useEffect(() => {
     if (!observerRef.current || !hasMore || isLoadingMore || loadError) return
@@ -91,6 +102,8 @@ export function useSessionHistory({
           (session) => session.id === id,
         )
         await deleteSession(id)
+        ++requestId.current
+        setIsLoadingMore(false)
         setSessions((prev) => prev.filter((s) => s.id !== id))
         if (deletedLoadedSession) {
           offsetRef.current = Math.max(offsetRef.current - 1, 0)

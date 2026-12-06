@@ -9,6 +9,14 @@ export interface SessionSummary {
   updated: string
   forked_from?: string
   fork_index?: number
+  pinned?: boolean
+  archived?: boolean
+}
+
+export interface SessionPresentation {
+  title?: string
+  pinned?: boolean
+  archived?: boolean
 }
 
 export interface SessionDetail {
@@ -62,6 +70,10 @@ export interface SessionDetail {
   updated: string
   forked_from?: string
   fork_index?: number
+  title?: string
+  pinned?: boolean
+  archived?: boolean
+  can_fork?: boolean
   context_usage?: {
     used_tokens: number
     total_tokens: number
@@ -105,7 +117,7 @@ export interface SessionSearchResponse {
 
 export async function forkSession(
   id: string,
-  messageIndex: number,
+  messageIndex?: number,
 ): Promise<{ id: string; forked_from: string; fork_index: number }> {
   const res = await launcherFetch(
     `/api/sessions/${encodeURIComponent(id)}/fork`,
@@ -122,16 +134,31 @@ export async function forkSession(
 export async function getSessions(
   offset: number = 0,
   limit: number = 20,
+  archived = false,
 ): Promise<SessionSummary[]> {
   const params = new URLSearchParams({
     offset: offset.toString(),
     limit: limit.toString(),
   })
+  if (archived) params.set("archived", "true")
 
   const res = await launcherFetch(`/api/sessions?${params.toString()}`)
   if (!res.ok) {
     throw new Error(`Failed to fetch sessions: ${res.status}`)
   }
+  return res.json()
+}
+
+export async function updateSessionPresentation(
+  id: string,
+  update: SessionPresentation,
+): Promise<SessionPresentation> {
+  const res = await launcherFetch(`/api/sessions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  })
+  if (!res.ok) throw new Error(`Failed to update session: ${res.status}`)
   return res.json()
 }
 

@@ -1,10 +1,16 @@
+import { IconPin } from "@tabler/icons-react"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
-import { useAtom, useAtomValue, useSetAtom } from "jotai"
+import { useAtomValue, useSetAtom } from "jotai"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
-import type { SessionSummary } from "@/api/sessions"
+import { type SessionSummary, updateSessionPresentation } from "@/api/sessions"
 import { DeleteSessionDialog } from "@/components/chat/delete-session-dialog"
+import {
+  openCompanionAtom,
+  removeConversationViewsAtom,
+} from "@/components/chat/session-inspector-state"
 import {
   Collapsible,
   CollapsibleContent,
@@ -14,34 +20,40 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { WorkbenchIcon } from "@/components/workbench-icon"
 import { NavigationResizeHandle } from "@/components/workbench-navigation-resize"
 import { WorkbenchSettingsNavigation } from "@/components/workbench-settings-navigation"
 import { clearConversationWork } from "@/features/chat/conversation-work"
-import {
-  mergeSplitConversations,
-  removeSplitConversation,
-} from "@/features/chat/split-groups"
 import { usePicoChat } from "@/hooks/use-pico-chat"
 import { useSessionHistory } from "@/hooks/use-session-history"
 import { useSessionSearch } from "@/hooks/use-session-search"
 import { useSidebarChannels } from "@/hooks/use-sidebar-channels"
 import {
   pendingScrollTargetAtom,
+  sessionHistoryRevisionAtom,
   sessionRunningAtom,
   sessionTitlesAtom,
-  splitConversationsAtom,
   splitSessionStatesAtom,
   unreadSessionIdsAtom,
 } from "@/store/chat"
 
 import "./workbench-navigation.css"
-
-const SESSION_DRAG_TYPE = "application/x-picoclaw-session"
 
 export type WorkbenchNavigationScope =
   "workspace" | "model" | "tools" | "channels" | "general"
@@ -51,10 +63,6 @@ interface WorkbenchNavigationProps {
   onOpenWorkspace: () => void
   onCollapse: () => void
   onResize?: (width: number) => void
-}
-
-function splitGroupKey(group: string[]) {
-  return [...group].sort().join("\u0000")
 }
 
 function splitSnippetMatch(
@@ -96,32 +104,6 @@ function SessionStatusIndicator({
   )
 }
 
-function handleSessionDragOver(event: React.DragEvent<HTMLElement>) {
-  if (!event.dataTransfer.types.includes(SESSION_DRAG_TYPE)) return
-  event.preventDefault()
-  event.dataTransfer.dropEffect = "move"
-}
-
-function sessionDragProps(
-  id: string,
-  onDrop: (sourceId: string, targetId: string, origin: HTMLElement) => void,
-) {
-  return {
-    draggable: true,
-    onDragStart(event: React.DragEvent<HTMLElement>) {
-      event.dataTransfer.setData(SESSION_DRAG_TYPE, id)
-      event.dataTransfer.effectAllowed = "move"
-    },
-    onDragOver: handleSessionDragOver,
-    onDrop(event: React.DragEvent<HTMLElement>) {
-      if (!event.dataTransfer.types.includes(SESSION_DRAG_TYPE)) return
-      event.preventDefault()
-      const sourceId = event.dataTransfer.getData(SESSION_DRAG_TYPE)
-      if (sourceId) onDrop(sourceId, id, event.currentTarget)
-    },
-  }
-}
-
 export function WorkbenchNavigation({
   scope,
   onOpenWorkspace,
@@ -136,7 +118,10 @@ export function WorkbenchNavigation({
   const isWorkspace = scope === "workspace"
   const { activeSessionId, isTyping, messages, newChat, switchSession } =
     usePicoChat()
-  const [splitGroups, setSplitGroups] = useAtom(splitConversationsAtom)
+  const removeViews = useSetAtom(removeConversationViewsAtom)
+  const openCompanion = useSetAtom(openCompanionAtom)
+  const historyRevision = useAtomValue(sessionHistoryRevisionAtom)
+  const refreshHistory = useSetAtom(sessionHistoryRevisionAtom)
   const setSessionTitles = useSetAtom(sessionTitlesAtom)
   const setPendingScrollTarget = useSetAtom(pendingScrollTargetAtom)
   const sessionRunning = useAtomValue(sessionRunningAtom)
@@ -148,11 +133,7 @@ export function WorkbenchNavigation({
   const [searchHintOpen, setSearchHintOpen] = React.useState(false)
   const [channelsOpen, setChannelsOpen] = React.useState(true)
   const [historyOpen, setHistoryOpen] = React.useState(true)
-  const [expandedSplitId, setExpandedSplitId] = React.useState<string | null>(
-    null,
-  )
-  const [groupSourceId, setGroupSourceId] = React.useState<string | null>(null)
-  const [groupError, setGroupError] = React.useState(false)
+  const [archiveOpen, setArchiveOpen] = React.useState(false)
   const [pendingDeleteSession, setPendingDeleteSession] =
     React.useState<SessionSummary | null>(null)
   const navRef = React.useRef<HTMLElement>(null)
@@ -172,7 +153,19 @@ export function WorkbenchNavigation({
     handleDeleteSession,
   } = useSessionHistory({
     activeSessionId,
-    onDeletedActiveSession: newChat,
+    onDeletedActiveSession: () => void newChat(true),
+  })
+  const {
+    sessions: archivedSessions,
+    hasMore: hasMoreArchived,
+    isLoadingMore: isLoadingArchive,
+    loadError: archiveError,
+    loadSessions: loadArchived,
+    handleDeleteSession: deleteArchived,
+  } = useSessionHistory({
+    activeSessionId,
+    onDeletedActiveSession: () => void newChat(true),
+    archived: true,
   })
   const latestMessageId = messages[messages.length - 1]?.id
   const channelCatalog = useSidebarChannels({
@@ -184,18 +177,25 @@ export function WorkbenchNavigation({
 
   React.useEffect(() => {
     if (isWorkspace) void loadSessions(true)
-  }, [activeSessionId, isWorkspace, latestMessageId, loadSessions])
+  }, [
+    activeSessionId,
+    historyRevision,
+    isWorkspace,
+    latestMessageId,
+    loadSessions,
+  ])
+  React.useEffect(() => {
+    if (isWorkspace && archiveOpen) void loadArchived(true)
+  }, [archiveOpen, historyRevision, isWorkspace, loadArchived])
 
   React.useEffect(() => {
-    setSessionTitles(
-      Object.fromEntries(sessions.map(({ id, title }) => [id, title])),
-    )
-  }, [sessions, setSessionTitles])
-
-  React.useEffect(() => {
-    const group = splitGroups.find((item) => item.includes(activeSessionId))
-    if (group) setExpandedSplitId(splitGroupKey(group))
-  }, [activeSessionId, splitGroups])
+    setSessionTitles((titles) => ({
+      ...titles,
+      ...Object.fromEntries(
+        [...sessions, ...archivedSessions].map(({ id, title }) => [id, title]),
+      ),
+    }))
+  }, [archivedSessions, sessions, setSessionTitles])
 
   const revealSearch = React.useCallback(() => {
     onOpenWorkspace()
@@ -231,10 +231,6 @@ export function WorkbenchNavigation({
     previousSearchScope.current = isWorkspace
   }, [isWorkspace, setSearchQuery])
 
-  const sessionById = React.useMemo(
-    () => new Map(sessions.map((session) => [session.id, session])),
-    [sessions],
-  )
   const newChatTitle = t("chat.newChat")
   const sessionTitleCounts = React.useMemo(() => {
     const counts = new Map<string, number>()
@@ -277,21 +273,6 @@ export function WorkbenchNavigation({
     }
   }
 
-  const splitGroupBySession = React.useMemo(() => {
-    const lookup = new Map<
-      string,
-      { ids: string[]; sessions: SessionSummary[] }
-    >()
-    for (const ids of splitGroups) {
-      const members = ids
-        .map((id) => sessionById.get(id))
-        .filter((session) => session !== undefined)
-      const group = { ids, sessions: members }
-      for (const member of members) lookup.set(member.id, group)
-    }
-    return lookup
-  }, [sessionById, splitGroups])
-
   const isSessionRunning = (sessionId: string) =>
     (sessionRunning[sessionId] ?? false) ||
     (sessionId === activeSessionId
@@ -318,45 +299,6 @@ export function WorkbenchNavigation({
     closeOverlayNavigation(origin)
   }
 
-  const groupSessions = (
-    sourceId: string,
-    targetId: string,
-    origin: HTMLElement,
-  ) => {
-    if (!sessionById.has(sourceId)) return
-    const nextGroups = mergeSplitConversations(splitGroups, sourceId, targetId)
-    if (nextGroups === splitGroups) {
-      setGroupError(true)
-      return
-    }
-    setSplitGroups(nextGroups)
-    setGroupError(false)
-    setGroupSourceId(null)
-    const group = nextGroups.find((item) => item.includes(targetId))
-    if (group) setExpandedSplitId(splitGroupKey(group))
-    openSession(targetId, origin)
-    void navigate({ to: "/" })
-    const navigation = origin.closest("nav")
-    if (navigation) {
-      window.requestAnimationFrame(() => {
-        const rows =
-          navigation.querySelectorAll<HTMLElement>("[data-session-id]")
-        const row = Array.from(rows).find(
-          (item) => item.dataset.sessionId === targetId,
-        )
-        row?.focus({ preventScroll: true })
-      })
-    }
-  }
-
-  const groupOrOpenSession = (origin: HTMLElement, id: string) => {
-    if (groupSourceId) {
-      groupSessions(groupSourceId, id, origin)
-      return
-    }
-    openSession(id, origin)
-  }
-
   const handleSearchResultClick = (
     result: {
       session_id: string
@@ -374,10 +316,9 @@ export function WorkbenchNavigation({
     void navigate({ to: "/" })
   }
 
-  const renderSession = (session: SessionSummary, grouped: boolean) => {
+  const renderSession = (session: SessionSummary) => {
     const { title, fullTitle, dateLabel } = getSessionLabel(session)
     const isCurrent = currentPath === "/" && session.id === activeSessionId
-    const isGroupSource = groupSourceId === session.id
     return (
       <li className="pc-navigation-session" key={session.id}>
         <button
@@ -386,14 +327,12 @@ export function WorkbenchNavigation({
           title={fullTitle}
           aria-label={dateLabel ? fullTitle : undefined}
           aria-current={isCurrent ? "page" : undefined}
-          data-group-source={isGroupSource || undefined}
           data-session-id={session.id}
-          onClick={(event) =>
-            groupOrOpenSession(event.currentTarget, session.id)
-          }
-          {...sessionDragProps(session.id, groupSessions)}
+          onClick={(event) => openSession(session.id, event.currentTarget)}
         >
-          <WorkbenchIcon name="drag-dot" className="pc-navigation-drag-icon" />
+          {session.pinned && (
+            <IconPin aria-hidden="true" className="size-3.5 shrink-0" />
+          )}
           <span className="pc-navigation-label">{title}</span>
           {dateLabel && (
             <time
@@ -421,27 +360,45 @@ export function WorkbenchNavigation({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onSelect={() => {
-                setGroupSourceId(session.id)
-                setGroupError(false)
-              }}
-            >
-              {t("workbenchNavigation.groupConversation")}
-            </DropdownMenuItem>
-            {grouped && (
+            {session.archived && (
               <DropdownMenuItem
-                onSelect={() =>
-                  setSplitGroups((groups) =>
-                    removeSplitConversation(groups, session.id),
-                  )
-                }
+                onSelect={() => {
+                  void updateSessionPresentation(session.id, {
+                    archived: false,
+                  })
+                    .then(() => refreshHistory((revision) => revision + 1))
+                    .catch(() => toast.error(t("chatActions.failed")))
+                }}
               >
-                {t("workbenchNavigation.removeFromGroup")}
+                {t("chatActions.restore")}
               </DropdownMenuItem>
+            )}
+            {session.id !== activeSessionId && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  {t("chatActions.openIn")}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuPortal>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        onOpenWorkspace()
+                        openCompanion(activeSessionId, {
+                          id: session.id,
+                          title,
+                        })
+                        void navigate({ to: "/" })
+                      }}
+                    >
+                      {t("chatActions.rightPane")}
+                    </DropdownMenuItem>
+                  </DropdownMenuSubContent>
+                </DropdownMenuPortal>
+              </DropdownMenuSub>
             )}
             <DropdownMenuItem
               variant="destructive"
+              disabled={isSessionRunning(session.id)}
               onSelect={() => setPendingDeleteSession(session)}
             >
               {t("chat.deleteSession")}
@@ -465,11 +422,17 @@ export function WorkbenchNavigation({
             {t(`workbenchNavigation.scope.${scope}`)}
           </span>
           {isWorkspace && (
-            <Popover open={searchOpen} onOpenChange={(open) => {
-              if (open) setSearchOpen(true)
-              else closeSearch()
-            }}>
-              <Tooltip open={searchHintOpen && !searchOpen} onOpenChange={setSearchHintOpen}>
+            <Popover
+              open={searchOpen}
+              onOpenChange={(open) => {
+                if (open) setSearchOpen(true)
+                else closeSearch()
+              }}
+            >
+              <Tooltip
+                open={searchHintOpen && !searchOpen}
+                onOpenChange={setSearchHintOpen}
+              >
                 <TooltipTrigger asChild>
                   <PopoverTrigger asChild>
                     <button
@@ -478,7 +441,11 @@ export function WorkbenchNavigation({
                       className="pc-navigation-icon-button"
                       aria-label={t("workbenchNavigation.searchContent")}
                       aria-keyshortcuts="Control+Shift+F Meta+Shift+F"
-                      title={searchOpen || searchHintOpen ? undefined : t("workbenchNavigation.searchContent")}
+                      title={
+                        searchOpen || searchHintOpen
+                          ? undefined
+                          : t("workbenchNavigation.searchContent")
+                      }
                     >
                       <WorkbenchIcon name="search" />
                     </button>
@@ -501,11 +468,16 @@ export function WorkbenchNavigation({
                 onCloseAutoFocus={(event) => {
                   event.preventDefault()
                   const trigger = searchTriggerRef.current
-                  if (!searchJumpRef.current && !trigger?.closest("[inert]")) trigger?.focus({ preventScroll: true })
+                  if (!searchJumpRef.current && !trigger?.closest("[inert]"))
+                    trigger?.focus({ preventScroll: true })
                   searchJumpRef.current = false
                 }}
               >
-                <div className="pc-navigation-search" role="search" aria-label={t("workbenchNavigation.searchContent")}>
+                <div
+                  className="pc-navigation-search"
+                  role="search"
+                  aria-label={t("workbenchNavigation.searchContent")}
+                >
                   <WorkbenchIcon name="search" />
                   <input
                     ref={searchInputRef}
@@ -513,11 +485,18 @@ export function WorkbenchNavigation({
                     name="conversation-query"
                     autoComplete="off"
                     value={sessionSearch.query}
-                    onChange={(event) => sessionSearch.setQuery(event.target.value)}
+                    onChange={(event) =>
+                      sessionSearch.setQuery(event.target.value)
+                    }
                     placeholder={t("chat.searchPlaceholder")}
                     aria-label={t("workbenchNavigation.searchContent")}
                   />
-                  <button type="button" className="pc-navigation-icon-button" aria-label={t("workbenchNavigation.closeSearch")} onClick={closeSearch}>
+                  <button
+                    type="button"
+                    className="pc-navigation-icon-button"
+                    aria-label={t("workbenchNavigation.closeSearch")}
+                    onClick={closeSearch}
+                  >
                     <WorkbenchIcon name="close" />
                   </button>
                 </div>
@@ -644,92 +623,11 @@ export function WorkbenchNavigation({
                 </CollapsibleTrigger>
                 <CollapsibleContent forceMount hidden={!historyOpen}>
                   <div>
-                    {(groupSourceId || groupError) && (
-                      <div className="pc-navigation-group-note">
-                        <p className="pc-navigation-note" role="status">
-                          {groupError
-                            ? t("workbenchNavigation.groupFailed")
-                            : t("workbenchNavigation.groupTarget")}
-                        </p>
-                        <button
-                          type="button"
-                          className="pc-navigation-icon-button"
-                          aria-label={t("common.cancel")}
-                          onClick={() => {
-                            setGroupSourceId(null)
-                            setGroupError(false)
-                          }}
-                        >
-                          <WorkbenchIcon name="close" />
-                        </button>
-                      </div>
-                    )}
                     <ul
                       className="pc-navigation-list"
                       aria-label={t("workbenchNavigation.history")}
                     >
-                      {sessions.map((session) => {
-                        const group = splitGroupBySession.get(session.id)
-                        if (!group) return renderSession(session, false)
-                        if (group.sessions[0]?.id !== session.id) return null
-                        const groupKey = splitGroupKey(group.ids)
-                        const isCurrent =
-                          currentPath === "/" &&
-                          group.ids.includes(activeSessionId)
-                        const representative = isCurrent
-                          ? (sessionById.get(activeSessionId) ?? session)
-                          : session
-                        const { title, fullTitle } =
-                          getSessionLabel(representative)
-                        return (
-                          <li key={groupKey}>
-                            <Collapsible
-                              open={expandedSplitId === groupKey}
-                              onOpenChange={(open) =>
-                                setExpandedSplitId(open ? groupKey : null)
-                              }
-                            >
-                              <CollapsibleTrigger
-                                className="pc-navigation-row pc-navigation-session-link pc-navigation-group"
-                                title={fullTitle}
-                                data-current={
-                                  (isCurrent && expandedSplitId !== groupKey) ||
-                                  undefined
-                                }
-                                {...sessionDragProps(session.id, groupSessions)}
-                              >
-                                <WorkbenchIcon
-                                  name="drag-dot"
-                                  className="pc-navigation-drag-icon"
-                                />
-                                <span className="pc-navigation-label">
-                                  {title}
-                                </span>
-                                <SessionStatusIndicator
-                                  isRunning={group.ids.some(isSessionRunning)}
-                                  isUnread={group.ids.some((id) =>
-                                    unreadSessionIds.has(id),
-                                  )}
-                                />
-                                <span className="pc-navigation-count">
-                                  {group.ids.length}
-                                </span>
-                                <WorkbenchIcon
-                                  name="down"
-                                  className="pc-navigation-chevron"
-                                />
-                              </CollapsibleTrigger>
-                              <CollapsibleContent>
-                                <ul className="pc-navigation-list pc-navigation-children">
-                                  {group.sessions.map((member) =>
-                                    renderSession(member, true),
-                                  )}
-                                </ul>
-                              </CollapsibleContent>
-                            </Collapsible>
-                          </li>
-                        )
-                      })}
+                      {sessions.map(renderSession)}
                       {loadError ? (
                         <li className="pc-navigation-note" role="status">
                           {loadErrorMessage}{" "}
@@ -769,6 +667,56 @@ export function WorkbenchNavigation({
                   </div>
                 </CollapsibleContent>
               </Collapsible>
+              <Collapsible open={archiveOpen} onOpenChange={setArchiveOpen}>
+                <CollapsibleTrigger className="pc-navigation-row pc-navigation-section">
+                  <WorkbenchIcon
+                    name={archiveOpen ? "folder-delete" : "folder-add"}
+                  />
+                  <span className="pc-navigation-label">
+                    {t("chatActions.archived")}
+                  </span>
+                  <WorkbenchIcon
+                    name="down"
+                    className="pc-navigation-chevron"
+                  />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <ul
+                    className="pc-navigation-list"
+                    aria-label={t("chatActions.archived")}
+                  >
+                    {archivedSessions.map(renderSession)}
+                    {archiveError ? (
+                      <li className="pc-navigation-note" role="status">
+                        {loadErrorMessage}{" "}
+                        <button
+                          type="button"
+                          className="pc-navigation-retry"
+                          onClick={() => void loadArchived(true)}
+                        >
+                          {t("common.retry", { defaultValue: "Retry" })}
+                        </button>
+                      </li>
+                    ) : isLoadingArchive || archivedSessions.length === 0 ? (
+                      <li className="pc-navigation-note" role="status">
+                        {isLoadingArchive
+                          ? t("chat.loadingMore")
+                          : t("chat.noHistory")}
+                      </li>
+                    ) : hasMoreArchived ? (
+                      <li>
+                        <button
+                          type="button"
+                          className="pc-navigation-row pc-navigation-load-more"
+                          onClick={() => void loadArchived(false)}
+                        >
+                          {t("workbenchNavigation.loadMore")}
+                        </button>
+                      </li>
+                    ) : null}
+                  </ul>
+                </CollapsibleContent>
+              </Collapsible>
             </>
           ) : (
             <WorkbenchSettingsNavigation
@@ -791,11 +739,12 @@ export function WorkbenchNavigation({
       <DeleteSessionDialog
         session={pendingDeleteSession}
         onClose={() => setPendingDeleteSession(null)}
-        onDelete={handleDeleteSession}
+        onDelete={
+          pendingDeleteSession?.archived ? deleteArchived : handleDeleteSession
+        }
         onDeleted={(id) => {
           clearConversationWork(id)
-          if (groupSourceId === id) setGroupSourceId(null)
-          setSplitGroups((groups) => removeSplitConversation(groups, id))
+          removeViews(id)
         }}
       />
     </div>

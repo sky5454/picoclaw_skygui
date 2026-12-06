@@ -72,6 +72,7 @@ type sessionSearchCandidate struct {
 	id      string
 	key     string
 	path    string
+	title   string
 	skip    int
 	updated time.Time
 }
@@ -275,7 +276,10 @@ func (h *Handler) handleSearchSessions(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			candidate := chunk[i]
-			title := chunkResult.preview
+			title := candidate.title
+			if title == "" {
+				title = chunkResult.preview
+			}
 			if title == "" {
 				title = "(empty)"
 			}
@@ -319,6 +323,10 @@ func (h *Handler) sessionSearchCandidates(dir string) []sessionSearchCandidate {
 
 	if refs, err := h.findPicoJSONLSessions(dir); err == nil {
 		for _, ref := range refs {
+			presentation, _ := readSessionPresentation(dir, ref.ID)
+			if presentation.Archived {
+				continue
+			}
 			base := filepath.Join(dir, sanitizeSessionKey(ref.Key))
 			path := base + ".jsonl"
 			meta, _ := h.readSessionMeta(base+".meta.json", ref.Key)
@@ -335,6 +343,7 @@ func (h *Handler) sessionSearchCandidates(dir string) []sessionSearchCandidate {
 				id:      ref.ID,
 				key:     ref.Key,
 				path:    path,
+				title:   presentation.Title,
 				skip:    meta.Skip,
 				updated: updated,
 			})

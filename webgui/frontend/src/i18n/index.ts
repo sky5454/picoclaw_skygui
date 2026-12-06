@@ -8,6 +8,7 @@ import i18n from "i18next"
 import LanguageDetector from "i18next-browser-languagedetector"
 import { initReactI18next } from "react-i18next"
 
+import { chatActions } from "./chat-actions"
 import cs from "./locales/cs.json"
 import en from "./locales/en.json"
 import zh from "./locales/zh.json"
@@ -26,13 +27,13 @@ i18n
   .init({
     resources: {
       en: {
-        translation: en,
+        translation: { ...en, chatActions: chatActions.en },
       },
       zh: {
-        translation: zh,
+        translation: { ...zh, chatActions: chatActions.zh },
       },
       cs: {
-        translation: cs,
+        translation: { ...cs, chatActions: chatActions.cs },
       },
     },
     fallbackLng: "en",

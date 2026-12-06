@@ -159,24 +159,11 @@ export const splitConversationsAtom = atomWithStorage<string[][]>(
   undefined,
   { getOnInit: true },
 )
-export type SplitLayout = "columns" | "rows" | "grid" | "bsp" | "main-stack"
-export interface SplitLayoutSizes {
-  columns: number[]
-  rows: number[]
-}
-export const splitLayoutsAtom = atomWithStorage<Record<string, SplitLayout>>(
-  "picoclaw:split-layouts",
-  {},
-  undefined,
-  { getOnInit: true },
-)
-export const splitLayoutSizesAtom = atomWithStorage<
-  Record<string, SplitLayoutSizes>
->("picoclaw:split-layout-sizes", {}, undefined, { getOnInit: true })
 export const splitSessionStatesAtom = atom<Record<string, SplitSessionState>>(
   {},
 )
 export const sessionTitlesAtom = atom<Record<string, string>>({})
+export const sessionHistoryRevisionAtom = atom(0)
 export const unreadSessionIdsAtom = atom<Set<string>>(new Set<string>())
 export const sessionRunningAtom = atom<Record<string, boolean>>({})
 // Start time (epoch milliseconds) of the current turn for each running session.

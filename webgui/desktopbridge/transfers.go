@@ -51,15 +51,19 @@ func (b *Bridge) allow(t transfer) string {
 		return ""
 	}
 	now := time.Now()
+	b.expireTransfers(now)
+	id := randomID()
+	t.expires = now.Add(5 * time.Minute)
+	b.transfers[id] = t
+	return id
+}
+
+func (b *Bridge) expireTransfers(now time.Time) {
 	for id, pending := range b.transfers {
 		if !pending.expires.After(now) {
 			delete(b.transfers, id)
 		}
 	}
-	id := randomID()
-	t.expires = now.Add(5 * time.Minute)
-	b.transfers[id] = t
-	return id
 }
 
 func (b *Bridge) take(id string, write bool) (transfer, bool) {
@@ -70,7 +74,46 @@ func (b *Bridge) take(id string, write bool) (transfer, bool) {
 		return transfer{}, false
 	}
 	delete(b.transfers, id)
-	return t, time.Now().Before(t.expires)
+	if !time.Now().Before(t.expires) {
+		return transfer{}, false
+	}
+	b.activeTransfer++
+	return t, true
+}
+
+func (b *Bridge) finishTransfer() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.activeTransfer--
+}
+
+// TryCloseWindow defers a lightweight close while a draft or native file
+// operation is active. It also stops new dialogs during the asynchronous close.
+func (b *Bridge) TryCloseWindow() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := time.Now()
+	b.expireTransfers(now)
+	b.expireWorkbenchLeases(now)
+	if b.dialog || b.activeTransfer != 0 || len(b.transfers) != 0 {
+		return false
+	}
+	for _, lease := range b.workbenchLeases {
+		if lease.busy {
+			return false
+		}
+	}
+	b.windowClosing = true
+	return true
+}
+
+// WindowOpening re-enables native dialogs for a recreated window.
+func (b *Bridge) WindowOpening(windowID uint) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.windowID = windowID
+	b.windowClosing = false
+	clear(b.workbenchLeases)
 }
 
 func (b *Bridge) Close() {
@@ -97,6 +140,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	defer b.finishTransfer()
 	w.Header().Set("Cache-Control", "no-store")
 	if t.write {
 		if err := writeSelection(t.path, r.Body); err != nil {

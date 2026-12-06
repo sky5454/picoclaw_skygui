@@ -147,6 +147,7 @@ describe("Workbench Arco toolbar", () => {
       copyText: vi.fn(),
       openExternal,
       fullscreen,
+      setWorkbenchBusy: vi.fn(),
     })
     renderToolbar()
     const more = screen.getByRole("button", { name: "More actions" })

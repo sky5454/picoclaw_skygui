@@ -1083,6 +1083,7 @@ export function LauncherSection({
 }
 
 interface DevicesSectionProps {
+  children?: ReactNode
   form: CoreConfigForm
   onFieldChange: UpdateCoreField
   autoStartEnabled: boolean
@@ -1110,6 +1111,7 @@ export function DevicesSection({
   onAutoStartChange,
   onAutoStartSilentChange,
   onAutoStartUpdateChange,
+  children,
 }: DevicesSectionProps) {
   const { t } = useTranslation()
 
@@ -1171,6 +1173,7 @@ export function DevicesSection({
       >
         {autoStartFeedback}
       </div>
+      {children}
     </ConfigSectionCard>
   )
 }

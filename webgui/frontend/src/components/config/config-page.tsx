@@ -18,6 +18,7 @@ import {
   setLauncherConfig as updateLauncherConfig,
 } from "@/api/system"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
+import { LightweightFields } from "@/components/config/lightweight-settings"
 import {
   AgentDefaultsSection,
   AuxiliaryModelFields,
@@ -54,6 +55,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { useLightweightSettings } from "@/hooks/use-lightweight-settings"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
 import { refreshGatewayState } from "@/store/gateway"
 
@@ -87,6 +89,7 @@ function buildTurnProfilePatch(
 export function ConfigPage() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const lightweight = useLightweightSettings()
   const [form, setForm] = useState<CoreConfigForm>(EMPTY_FORM)
   const [baseline, setBaseline] = useState<CoreConfigForm>(EMPTY_FORM)
   const [launcherForm, setLauncherForm] =
@@ -214,7 +217,8 @@ export function ConfigPage() {
     }
   }
   const autoStartDirty = Object.keys(autoStartPatch).length > 0
-  const isDirty = configDirty || launcherDirty || autoStartDirty
+  const isDirty =
+    configDirty || launcherDirty || autoStartDirty || lightweight.dirty
 
   const autoStartSupported = autoStartStatus?.supported === true
   const autoStartHint = isAutoStartLoading
@@ -256,6 +260,7 @@ export function ConfigPage() {
   }
 
   const handleReset = () => {
+    lightweight.reset()
     setForm(baseline)
     setLauncherForm(launcherBaseline)
     setAutoStartDraft({})
@@ -498,6 +503,7 @@ export function ConfigPage() {
         }
       }
 
+      if (lightweight.dirty) await lightweight.save()
       if (autoStartDirty) {
         if (!autoStartSupported) {
           throw new Error(t("pages.config.autostart_unsupported"))
@@ -674,7 +680,9 @@ export function ConfigPage() {
                   updateAutoStartField("silent", silent)
                 }
                 onAutoStartUpdateChange={setUpdateLoginEntry}
-              />
+              >
+                <LightweightFields settings={lightweight} disabled={saving} />
+              </DevicesSection>
 
               {!isDirty && actionButtons}
             </div>

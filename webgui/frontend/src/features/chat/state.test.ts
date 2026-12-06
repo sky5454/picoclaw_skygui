@@ -36,6 +36,19 @@ describe("stored session id", () => {
     expect(getInitialActiveSessionId()).not.toBe("another-tab")
   })
 
+  it("restores a released desktop's last conversation only inside the native window", () => {
+    const windowKey = "picoclaw.desktop.window"
+    vi.stubGlobal("chrome", { webview: { postMessage: vi.fn() } })
+    sessionStorage.setItem(windowKey, "a".repeat(64))
+    writeStoredSessionId("desktop-session")
+    sessionStorage.clear()
+    expect(readStoredSessionId()).toBe("")
+    sessionStorage.setItem(windowKey, "b".repeat(64))
+    expect(readStoredSessionId()).toBe("desktop-session")
+    vi.stubGlobal("chrome", {})
+    expect(readStoredSessionId()).toBe("")
+  })
+
   it("clears the stored id explicitly", () => {
     writeStoredSessionId("session-1")
     clearStoredSessionId()

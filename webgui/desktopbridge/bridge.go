@@ -16,20 +16,33 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type Bridge struct {
-	key       string
-	origin    atomic.Pointer[url.URL]
-	dialog    atomic.Bool
-	mu        sync.Mutex
-	transfers map[string]transfer
+	key             string
+	origin          atomic.Pointer[url.URL]
+	mu              sync.Mutex
+	dialog          bool
+	windowID        uint
+	windowClosing   bool
+	workbenchLeases map[string]workbenchLease
+	activeTransfer  int
+	transfers       map[string]transfer
+}
+
+type workbenchLease struct {
+	busy     bool
+	revision uint64
+	expires  time.Time
 }
 
 func New() *Bridge {
-	return &Bridge{key: randomID(), transfers: make(map[string]transfer)}
+	return &Bridge{
+		key: randomID(), transfers: make(map[string]transfer), workbenchLeases: make(map[string]workbenchLease),
+	}
 }
 
 func randomID() string {
@@ -75,7 +88,7 @@ func (b *Bridge) workbenchPage(raw string) bool {
 	}
 	// Never grant IPC to a document opened from the media proxy or an API response.
 	switch strings.SplitN(strings.TrimPrefix(path.Clean("/"+u.Path), "/"), "/", 2)[0] {
-	case "", "config", "models", "channels", "credentials", "agent", "logs":
+	case "", "config", "models", "channels", "conversations", "credentials", "agent", "logs":
 		return true
 	}
 	return false
@@ -91,6 +104,7 @@ type request struct {
 	Multiple bool   `json:"multiple"`
 	Value    string `json:"value"`
 	Toggle   bool   `json:"toggle"`
+	Revision uint64 `json:"revision"`
 }
 
 // Handle receives Wails RawMessageHandler events. Ordinary browser clients cannot invoke it.
@@ -103,8 +117,22 @@ func (b *Bridge) Handle(window application.Window, message string, source *appli
 	if json.Unmarshal([]byte(message[len(prefix):]), &req) != nil || !b.authenticated(req.Key) || len(req.ID) != 36 || len(req.Page) != 36 {
 		return
 	}
+	fileDialog := req.Action == "pickFiles" || req.Action == "pickDirectory" || req.Action == "saveFile"
+	var result any
+	var err error
+	switch {
+	case fileDialog:
+		err = b.beginDialog(window.ID())
+	case req.Action == "setWorkbenchBusy":
+		result, err = b.setWorkbenchBusy(window.ID(), req.Page, req.Toggle, req.Revision)
+	}
 	go func() {
-		result, err := b.perform(window, req)
+		if err == nil && req.Action != "setWorkbenchBusy" {
+			if fileDialog {
+				defer b.finishDialog()
+			}
+			result, err = b.perform(window, req)
+		}
 		var problem string
 		if err != nil {
 			problem = err.Error()
@@ -116,6 +144,53 @@ func (b *Bridge) Handle(window application.Window, message string, source *appli
 	}()
 }
 
+func (b *Bridge) setWorkbenchBusy(windowID uint, page string, busy bool, revision uint64) (bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if windowID != b.windowID || b.windowClosing || b.transfers == nil {
+		return false, errors.New("the desktop window is closing")
+	}
+	now := time.Now()
+	b.expireWorkbenchLeases(now)
+	if current := b.workbenchLeases[page]; revision != 0 && revision <= current.revision {
+		return current.busy, nil
+	}
+	// Wails can dispatch raw messages on different goroutines. Track the most
+	// recent revision, including a clear. The lease tolerates Chromium's
+	// hidden-page timer throttling and expires if the document stops renewing it.
+	b.workbenchLeases[page] = workbenchLease{
+		busy: busy, revision: revision, expires: now.Add(2 * time.Minute),
+	}
+	return busy, nil
+}
+
+func (b *Bridge) expireWorkbenchLeases(now time.Time) {
+	for page, lease := range b.workbenchLeases {
+		if !lease.expires.After(now) {
+			delete(b.workbenchLeases, page)
+		}
+	}
+}
+
+func (b *Bridge) beginDialog(windowID uint) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if windowID != b.windowID || b.windowClosing || b.transfers == nil {
+		return errors.New("the desktop window is closing")
+	}
+	if b.dialog {
+		return errors.New("another file dialog is open")
+	}
+	b.dialog = true
+	return nil
+}
+
+func (b *Bridge) finishDialog() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.dialog = false
+}
+
 var extensionPattern = regexp.MustCompile(`^\.[A-Za-z0-9]+$`)
 
 // Wails v3.1 on Windows returns an unexported common-file-dialog sentinel on Escape.
@@ -125,13 +200,6 @@ func dialogCancelled(err error) bool {
 
 func (b *Bridge) perform(window application.Window, req request) (any, error) {
 	app := application.Get()
-	switch req.Action {
-	case "pickFiles", "pickDirectory", "saveFile":
-		if !b.dialog.CompareAndSwap(false, true) {
-			return nil, errors.New("another file dialog is open")
-		}
-		defer b.dialog.Store(false)
-	}
 	switch req.Action {
 	case "pickFiles":
 		dialog := app.Dialog.OpenFile().AttachToWindow(window).SetTitle(req.Title).CanChooseFiles(true)

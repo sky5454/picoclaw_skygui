@@ -79,3 +79,20 @@ export async function setLauncherConfig(
 export async function getSystemVersionInfo(): Promise<SystemVersionInfo> {
   return request<SystemVersionInfo>("/api/system/version")
 }
+
+export interface LightweightSettings {
+  enabled: boolean
+  delay_minutes: number
+}
+
+export function getLightweightSettings() {
+  return request<LightweightSettings>("/api/system/lightweight")
+}
+
+export function setLightweightSettings(settings: LightweightSettings) {
+  return request<LightweightSettings>("/api/system/lightweight", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings),
+  })
+}

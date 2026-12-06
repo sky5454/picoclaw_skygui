@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,7 +22,6 @@ import (
 	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
 	"github.com/sky5454/picoclaw_skygui/webgui/desktopbridge"
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed icon.png
@@ -83,9 +83,12 @@ func runDesktop(opts commandOptions) error {
 		},
 		Linux: application.LinuxOptions{DisableQuitOnLastWindowClosed: true},
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID: "io.picoclaw.desktop." + profileID,
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
-				// Incoming arguments and working directory have no effect on the active instance.
+			UniqueID:       "io.picoclaw.desktop." + profileID,
+			AdditionalData: map[string]string{"startHidden": strconv.FormatBool(opts.startHidden)},
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				if data.AdditionalData["startHidden"] == "true" {
+					return
+				}
 				application.InvokeAsync(func() {
 					if showWindow != nil {
 						showWindow()
@@ -106,66 +109,17 @@ func runDesktop(opts commandOptions) error {
 			return errors.New("PicoClaw desktop requires a loopback dashboard listener; include 127.0.0.1 in -host or use -console")
 		}
 		bridge.SetOrigin(service.URL)
-		app.Window.OnCreate(func(created application.Window) {
-			w, ok := created.(*application.WebviewWindow)
-			if !ok || w.Name() != windowName {
-				return
-			}
-			w.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-				if app.Context().Err() == nil {
-					event.Cancel()
-					application.InvokeAsync(func() {
-						if app.Context().Err() == nil {
-							w.Hide()
-						}
-					})
-				}
-			})
-		})
-		var window *application.WebviewWindow
-		var openingWindow bool
-		newWindow := func() *application.WebviewWindow {
-			return app.Window.NewWithOptions(application.WebviewWindowOptions{
-				Name:      windowName,
-				Title:     appName,
-				URL:       bridge.WindowURL(service.LaunchURL),
-				Width:     1350,
-				Height:    900,
-				MinWidth:  640,
-				MinHeight: 480,
-				Permissions: map[application.PermissionType]application.Permission{
-					application.PermissionCamera:        application.PermissionDeny,
-					application.PermissionMicrophone:    application.PermissionDefault,
-					application.PermissionGeolocation:   application.PermissionDeny,
-					application.PermissionNotifications: application.PermissionDeny,
-				},
-			})
+		window := &workbenchWindow{
+			app: app, bridge: bridge, configPath: opts.core.ConfigPath,
+			firstURL: service.LaunchURL, reopenURL: service.URL,
 		}
+		app.Window.OnCreate(window.onCreate)
+		showWindow = window.show
 		if !opts.startHidden {
-			window = newWindow()
+			application.InvokeAsync(showWindow)
 		}
-		showWindow = func() {
-			if app.Context().Err() != nil || openingWindow {
-				return
-			}
-			if window == nil {
-				// WebView2 can process queued window messages while creating its controller.
-				openingWindow = true
-				defer func() { openingWindow = false }()
-				window = newWindow()
-				return
-			}
-			if window.IsMinimised() {
-				window.UnMinimise()
-			}
-			window.Show().Focus()
-		}
-		hideWindow := func() {
-			if window != nil && app.Context().Err() == nil {
-				window.Hide()
-			}
-		}
-		configureTray(app, service, trayText(opts.language), showWindow, hideWindow)
+		defer window.stopReleaseTimer()
+		configureTray(app, service, trayText(opts.language), window)
 		app.OnShutdown(closeDesktop)
 		go func() {
 			select {
@@ -204,10 +158,10 @@ func isLoopbackDashboard(origin, launchURL string) bool {
 	return err == nil && ip.Unmap().IsLoopback()
 }
 
-func configureTray(app *application.App, service *core.Server, labels trayLabels, showWindow, hideWindow func()) {
+func configureTray(app *application.App, service *core.Server, labels trayLabels, window *workbenchWindow) {
 	tray := app.SystemTray.New().SetIcon(appIcon)
 	tray.SetTooltip(appName)
-	tray.OnClick(func() { application.InvokeAsync(showWindow) })
+	tray.OnClick(func() { application.InvokeAsync(window.show) })
 	menu := app.NewMenu()
 	openBrowser := func(destination string) func(*application.Context) {
 		return func(*application.Context) {
@@ -216,9 +170,14 @@ func configureTray(app *application.App, service *core.Server, labels trayLabels
 			}
 		}
 	}
-	menu.Add(labels.open).OnClick(func(*application.Context) { application.InvokeAsync(showWindow) })
+	menu.Add(labels.open).OnClick(func(*application.Context) { application.InvokeAsync(window.show) })
 	menu.Add(labels.web).OnClick(openBrowser(service.URL))
-	menu.Add(labels.hide).OnClick(func(*application.Context) { application.InvokeAsync(hideWindow) })
+	menu.Add(labels.hide).OnClick(func(*application.Context) {
+		application.InvokeAsync(func() { window.hide(false) })
+	})
+	menu.Add(labels.lightweight).OnClick(func(*application.Context) {
+		application.InvokeAsync(func() { window.hide(true) })
+	})
 	about := menu.AddSubmenu(labels.about)
 	about.Add(fmt.Sprintf(labels.version, config.Version)).SetEnabled(false)
 	about.Add("GitHub").OnClick(openBrowser("https://github.com/sky5454/picoclaw_skygui"))
@@ -238,7 +197,7 @@ func configureTray(app *application.App, service *core.Server, labels trayLabels
 }
 
 type trayLabels struct {
-	open, web, hide, about, version, docs, docsURL, restart, quit string
+	open, web, hide, lightweight, about, version, docs, docsURL, restart, quit string
 }
 
 func trayText(language string) trayLabels {
@@ -252,12 +211,12 @@ func trayText(language string) trayLabels {
 	language, _, _ = strings.Cut(language, ".")
 	if language == "chinese" || language == "zh" || strings.HasPrefix(language, "zh-") || strings.HasPrefix(language, "zh_") {
 		return trayLabels{
-			open: "打开 PicoClaw", web: "在浏览器中打开", hide: "隐藏窗口", about: "关于", version: "版本 %s",
+			open: "打开 PicoClaw", web: "在浏览器中打开", hide: "隐藏窗口", lightweight: "进入轻量模式", about: "关于", version: "版本 %s",
 			docs: "文档", docsURL: "https://docs.picoclaw.io/zh-Hans/docs/", restart: "重启网关", quit: "退出",
 		}
 	}
 	return trayLabels{
-		open: "Open PicoClaw", web: "Open in Browser", hide: "Hide Window", about: "About", version: "Version %s",
+		open: "Open PicoClaw", web: "Open in Browser", hide: "Hide Window", lightweight: "Enter Lightweight Mode", about: "About", version: "Version %s",
 		docs: "Documentation", docsURL: "https://docs.picoclaw.io/docs/", restart: "Restart Gateway", quit: "Quit",
 	}
 }

@@ -17,6 +17,14 @@ export const conversationQueueAtom = atom<PendingFollowUp[]>([])
 
 const store = getDefaultStore()
 const attachmentReads = new Map<string, Set<AbortController>>()
+const readingAttachmentsAtom = atom(false)
+
+export const hasUnsentWorkbenchWorkAtom = atom(
+  (get) =>
+    get(conversationDraftsAtom).size > 0 ||
+    get(conversationQueueAtom).length > 0 ||
+    get(readingAttachmentsAtom),
+)
 
 export function getConversationDraft(sessionId: string) {
   return (
@@ -55,6 +63,7 @@ export function trackAttachmentRead(sessionId: string) {
   const reads = attachmentReads.get(sessionId) ?? new Set<AbortController>()
   reads.add(controller)
   attachmentReads.set(sessionId, reads)
+  store.set(readingAttachmentsAtom, true)
   return {
     signal: controller.signal,
     finish: () => {
@@ -62,6 +71,7 @@ export function trackAttachmentRead(sessionId: string) {
       if (reads.size === 0 && attachmentReads.get(sessionId) === reads) {
         attachmentReads.delete(sessionId)
       }
+      store.set(readingAttachmentsAtom, attachmentReads.size > 0)
     },
   }
 }
@@ -72,6 +82,7 @@ export function clearConversationWork(sessionId?: string) {
     attachmentReads.get(id)?.forEach((controller) => controller.abort())
     attachmentReads.delete(id)
   }
+  store.set(readingAttachmentsAtom, attachmentReads.size > 0)
   if (sessionId === undefined) {
     store.set(conversationDraftsAtom, new Map())
     store.set(conversationQueueAtom, [])

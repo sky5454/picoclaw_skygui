@@ -27,6 +27,8 @@ type launcherConfigUpdatePayload struct {
 func (h *Handler) registerLauncherConfigRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/system/launcher-config", h.handleGetLauncherConfig)
 	mux.HandleFunc("PUT /api/system/launcher-config", h.handleUpdateLauncherConfig)
+	mux.HandleFunc("GET /api/system/lightweight", h.handleGetLightweight)
+	mux.HandleFunc("PUT /api/system/lightweight", h.handleSetLightweight)
 }
 
 func (h *Handler) launcherConfigPath() string {

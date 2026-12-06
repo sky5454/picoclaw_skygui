@@ -4,6 +4,12 @@ import { toast } from "sonner"
 import { launcherFetch } from "@/api/http"
 import { MAX_SKILL_IMPORT_BYTES } from "@/api/skills"
 import { checkChatFile } from "@/features/chat/image-input"
+import {
+  type DesktopWindow,
+  desktopLaunch,
+  desktopWindowKey,
+  validDesktopID,
+} from "@/lib/desktop-environment"
 
 interface PickerOptions {
   title: string
@@ -20,6 +26,7 @@ interface Selection {
 }
 
 interface DesktopHost {
+  setWorkbenchBusy(busy: boolean): Promise<boolean>
   pickFiles(options: PickerOptions, signal?: AbortSignal): Promise<File[]>
   pickDirectory(title: string): Promise<string | null>
   saveFile(name: string, blob: Blob): Promise<boolean>
@@ -28,19 +35,11 @@ interface DesktopHost {
   fullscreen(toggle?: boolean): Promise<boolean>
 }
 
-interface MessagePort {
-  postMessage(message: string): void
-}
-
 type Reply = (page: string, id: string, result: unknown, error: string) => void
-type HostWindow = Window & {
-  chrome?: { webview?: MessagePort }
-  webkit?: { messageHandlers?: { external?: MessagePort } }
+type HostWindow = DesktopWindow & {
   __picoclawDesktopReply?: Reply
 }
 
-const credentialName = "picoclaw.desktop.window"
-const validID = /^[a-f0-9]{64}$/
 let host: DesktopHost | undefined
 
 export function desktop(): DesktopHost | undefined {
@@ -50,15 +49,14 @@ export function desktop(): DesktopHost | undefined {
 // Only the native process supplies a per-launch credential. An ordinary browser,
 // including one that embeds Chromium, uses its own file and window APIs.
 export function initializeDesktop() {
+  if (host) return
+  const launch = desktopLaunch()
+  if (!launch) return
   const view = window as HostWindow
-  const transport =
-    view.chrome?.webview ?? view.webkit?.messageHandlers?.external
-  if (host || window.top !== window || !transport?.postMessage) return
-  const send = transport.postMessage.bind(transport)
-  const fragment = new URLSearchParams(location.hash.slice(1))
-  let key = fragment.get("pc-desktop")
-  if (key && validID.test(key)) {
-    sessionStorage.setItem(credentialName, key)
+  const { port, key: credential, fragment } = launch
+  const send = port.postMessage.bind(port)
+  if (fragment) {
+    sessionStorage.setItem(desktopWindowKey, credential)
     fragment.delete("pc-desktop")
     const remaining = fragment.toString()
     history.replaceState(
@@ -66,13 +64,10 @@ export function initializeDesktop() {
       "",
       location.pathname + location.search + (remaining ? "#" + remaining : ""),
     )
-  } else {
-    key = sessionStorage.getItem(credentialName)
   }
-  if (!key || !validID.test(key)) return
-  const credential = key
 
   const page = crypto.randomUUID()
+  let busyRevision = 0
   const pending = new Map<string, (value: unknown, problem: string) => void>()
   view.__picoclawDesktopReply = (target, id, result, error) => {
     if (target !== page) return
@@ -101,7 +96,7 @@ export function initializeDesktop() {
   }
 
   async function transfer(id: string, init?: RequestInit) {
-    if (!validID.test(id)) throw new Error("Invalid file selection")
+    if (!validDesktopID.test(id)) throw new Error("Invalid file selection")
     const response = await launcherFetch("/api/desktop/transfers/" + id, {
       ...init,
       headers: { "X-PicoClaw-Desktop": credential },
@@ -121,6 +116,8 @@ export function initializeDesktop() {
   }
 
   const native: DesktopHost = {
+    setWorkbenchBusy: (toggle) =>
+      call<boolean>("setWorkbenchBusy", { toggle, revision: ++busyRevision }),
     async pickFiles({ title, accept, multiple, purpose }, signal) {
       const picked = await call<Selection[]>("pickFiles", {
         title,

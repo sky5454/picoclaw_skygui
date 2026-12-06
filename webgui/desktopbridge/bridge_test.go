@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
 )
@@ -56,8 +57,10 @@ func TestNativeOriginAndWorkbenchPage(t *testing.T) {
 	for _, origin := range []string{testOrigin, "http://[::1]:18800", "http://localhost:18800"} {
 		bridge := New()
 		bridge.SetOrigin(origin)
-		if !bridge.workbenchPage(origin + "/agent/skills") {
-			t.Errorf("workbench page rejected at %s", origin)
+		for _, page := range []string{"/agent/skills", "/conversations/weixin", "/conversations/feishu"} {
+			if !bridge.workbenchPage(origin + page) {
+				t.Errorf("workbench page rejected at %s%s", origin, page)
+			}
 		}
 		for _, page := range []string{"/api/config", "/api/media/sample", "/launcher-setup", "/%61pi/config"} {
 			if bridge.workbenchPage(origin + page) {
@@ -170,6 +173,115 @@ func TestInterruptedSavePreservesExistingDestination(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("interrupted save left staging files: %v", err)
+	}
+}
+
+func TestLightweightCloseWaitsForNativeFileActivity(t *testing.T) {
+	bridge, handler := transferFixture(t)
+	bridge.WindowOpening(1)
+	if err := bridge.beginDialog(1); err != nil {
+		t.Fatal(err)
+	}
+	if bridge.TryCloseWindow() {
+		t.Fatal("approved closing with a file dialog open")
+	}
+	path := filepath.Join(t.TempDir(), "selected.txt")
+	id := bridge.allow(transfer{path: path, write: true})
+	bridge.finishDialog()
+	if bridge.TryCloseWindow() {
+		t.Fatal("approved closing before the selected transfer started")
+	}
+
+	reader, writer := io.Pipe()
+	t.Cleanup(func() { _ = writer.Close() })
+	done := make(chan int, 1)
+	go func() {
+		done <- transferRequest(handler, http.MethodPut, id, bridge.key, testOrigin, testSourceAddr, reader, true).Code
+	}()
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := writer.Write([]byte("first chunk"))
+		writeDone <- err
+	}()
+	select {
+	case err := <-writeDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("file transfer did not start")
+	}
+	if bridge.TryCloseWindow() {
+		t.Fatal("approved closing while the transfer was still reading")
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case status := <-done:
+		if status != http.StatusNoContent {
+			t.Fatalf("transfer returned status %d", status)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("file transfer did not finish")
+	}
+	if !bridge.TryCloseWindow() {
+		t.Fatal("file activity prevented closing after it finished")
+	}
+	if err := bridge.beginDialog(1); err == nil {
+		t.Fatal("started a new dialog while the window was closing")
+	}
+	bridge.WindowOpening(2)
+	if err := bridge.beginDialog(1); err == nil {
+		t.Fatal("started a new dialog from a destroyed window")
+	}
+	if err := bridge.beginDialog(2); err != nil {
+		t.Fatal(err)
+	}
+	bridge.finishDialog()
+	assertFileContent(t, path, "first chunk")
+}
+
+func TestLightweightCloseTracksOnlyTheCurrentWorkbenchLease(t *testing.T) {
+	bridge, _ := transferFixture(t)
+	bridge.WindowOpening(1)
+	if busy, err := bridge.setWorkbenchBusy(1, "some-document", true, 2); !busy || err != nil {
+		t.Fatalf("set workbench busy: %v, %v", busy, err)
+	}
+	if bridge.TryCloseWindow() {
+		t.Fatal("approved closing with undelivered workbench content")
+	}
+	if _, err := bridge.setWorkbenchBusy(1, "stale-document", false, 1); err != nil {
+		t.Fatal(err)
+	}
+	if bridge.TryCloseWindow() {
+		t.Fatal("cleared an active lease from a different document")
+	}
+	if _, err := bridge.setWorkbenchBusy(1, "some-document", false, 1); err != nil {
+		t.Fatal(err)
+	}
+	if bridge.TryCloseWindow() {
+		t.Fatal("cleared an active lease using an outdated revision")
+	}
+	if _, err := bridge.setWorkbenchBusy(1, "some-document", false, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bridge.setWorkbenchBusy(1, "some-document", true, 2); err != nil {
+		t.Fatal(err)
+	}
+	if !bridge.TryCloseWindow() {
+		t.Fatal("cleared lease prevented closing")
+	}
+	bridge.WindowOpening(2)
+	if _, err := bridge.setWorkbenchBusy(1, "some-document", true, 1); err == nil {
+		t.Fatal("accepted a lease from a destroyed window")
+	}
+	if _, err := bridge.setWorkbenchBusy(2, "crashed-document", true, 1); err != nil {
+		t.Fatal(err)
+	}
+	bridge.workbenchLeases["crashed-document"] = workbenchLease{busy: true, revision: 1, expires: time.Now().Add(-time.Second)}
+	if !bridge.TryCloseWindow() {
+		t.Fatal("expired lease prevented closing")
 	}
 }
 

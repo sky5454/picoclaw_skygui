@@ -257,6 +257,7 @@ describe("unsent conversation work", () => {
       copyText: vi.fn(),
       openExternal: vi.fn(),
       fullscreen: vi.fn(),
+      setWorkbenchBusy: vi.fn(),
     })
     const browserPicker = vi.spyOn(HTMLInputElement.prototype, "click")
     selectSession("native-file-a")

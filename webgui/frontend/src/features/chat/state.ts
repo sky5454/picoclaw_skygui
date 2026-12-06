@@ -1,10 +1,16 @@
+import { desktopLaunch } from "@/lib/desktop-environment"
+
 const LAST_SESSION_STORAGE_KEY = "picoclaw:last-session-id"
+const DESKTOP_LAST_SESSION_KEY = "picoclaw:desktop-last-session"
 const UNIX_MS_THRESHOLD = 1e12
 
 export function readStoredSessionId(): string {
   try {
     return (
-      globalThis.sessionStorage?.getItem(LAST_SESSION_STORAGE_KEY)?.trim() || ""
+      globalThis.sessionStorage?.getItem(LAST_SESSION_STORAGE_KEY)?.trim() ||
+      (desktopLaunch() &&
+        globalThis.localStorage?.getItem(DESKTOP_LAST_SESSION_KEY)?.trim()) ||
+      ""
     )
   } catch {
     return ""
@@ -15,8 +21,12 @@ export function writeStoredSessionId(sessionId: string) {
   try {
     if (sessionId) {
       globalThis.sessionStorage?.setItem(LAST_SESSION_STORAGE_KEY, sessionId)
+      if (desktopLaunch())
+        globalThis.localStorage?.setItem(DESKTOP_LAST_SESSION_KEY, sessionId)
     } else {
       globalThis.sessionStorage?.removeItem(LAST_SESSION_STORAGE_KEY)
+      if (desktopLaunch())
+        globalThis.localStorage?.removeItem(DESKTOP_LAST_SESSION_KEY)
     }
   } catch {
     // Chat remains available if the browser blocks storage.

@@ -10,6 +10,8 @@ Windows 桌面与浏览器共用一个工程工作台。Wails v3 提供桌面窗
 
 安装包同时包含桌面、Web 服务和核心程序。单独下载 `picoclaw.exe` 可运行核心 CLI。覆盖升级前从托盘退出，重新选择原安装目录，即可保留模型配置、会话和工作区。
 
+支持渠道 ABI v1 的配套核心可选用微信 iLink Wasm 驱动。扫码、私聊文本收发、重启恢复与驱动切换步骤见 [Extism 渠道插件](docs/extism-channel-plugins.md#中文)。
+
 ## 开发
 
 | 部分 | 维护位置 |
@@ -23,3 +25,5 @@ Windows 桌面与浏览器共用一个工程工作台。Wails v3 提供桌面窗
 ## English
 
 PicoClaw WebGUI runs the same workbench in a Wails v3 desktop window and a browser. The Windows installer includes both the desktop/web host and the agent executable. Start `bin\picoclaw-desktop.exe` in the installation directory. For CLI use, download the standalone core from the same release. The screenshot shows a demonstration conversation. [Downloads](https://github.com/sky5454/picoclaw_skygui/releases) · [Build and runtime guide](webgui/README.en.md)
+
+The optional Weixin iLink Wasm driver supports QR binding, direct text messaging, and recovery after a gateway restart. [Extism channel plugin setup](docs/extism-channel-plugins.md#english)

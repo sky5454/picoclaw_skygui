@@ -1,0 +1,50 @@
+name: Build Windows standalone WebGUI
+on:
+  push:
+    branches: [sky5454/build-windows-web-35a7eaa]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 35a7eaa27ea106de9163697b9e1612ebc8a61545
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: webgui/go.mod
+          cache-dependency-path: webgui/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build bundled workbench
+        working-directory: webgui/frontend
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm run build
+      - name: Cross-build the Windows web host and matching pinned engine
+        working-directory: webgui
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+          GOWORK: 'off'
+        run: |
+          set -euo pipefail
+          pkg=github.com/sipeed/picoclaw/pkg/config
+          version=$(go list -mod=readonly -m -f '{{.Replace.Version}}' github.com/sipeed/picoclaw)
+          core=${version##*-}
+          test "$core" = 4a75fcef35af
+          mkdir -p "$RUNNER_TEMP/web-bin"
+          go build -mod=readonly -trimpath -tags goolm,stdjson -ldflags "-s -w -X $pkg.Version=$version -X $pkg.GitCommit=$core" -o "$RUNNER_TEMP/web-bin/picoclaw.exe" github.com/sipeed/picoclaw/cmd/picoclaw
+          go build -mod=readonly -trimpath -tags production,goolm,stdjson -ldflags "-s -w -X $pkg.Version=webgui-35a7eaa27ea1 -X $pkg.GitCommit=35a7eaa27ea1" -o "$RUNNER_TEMP/web-bin/picoclaw-web.exe" ./cmd/picoclaw-web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-web-bin
+          path: ${{ runner.temp }}/web-bin/*.exe
+          retention-days: 3
+          if-no-files-found: error

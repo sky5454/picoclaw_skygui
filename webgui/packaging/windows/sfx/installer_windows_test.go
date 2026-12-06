@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/sipeed/picoclaw/pkg/portable"
 )
 
 func TestPayloadRequiresExactRegularExecutableEntries(t *testing.T) {
@@ -57,6 +59,15 @@ func TestPayloadRequiresExactRegularExecutableEntries(t *testing.T) {
 }
 
 func TestReplaceExecutablesRollsBackBothAfterPublishFailure(t *testing.T) {
+	for _, target := range []string{"desktop", "marker"} {
+		t.Run(target, func(t *testing.T) {
+			testRollbackAfterPublishFailure(t, target)
+		})
+	}
+}
+
+func testRollbackAfterPublishFailure(t *testing.T, target string) {
+	t.Helper()
 	root, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -72,11 +83,15 @@ func TestReplaceExecutablesRollsBackBothAfterPublishFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The staged desktop file is missing, so the replacement fails after publishing the core.
 	if err := root.WriteFile(filepath.Join(stageDir, "new-picoclaw.exe"), []byte("new core"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if retain, err := replaceExecutables(root, [2]bool{true, true}); retain || err == nil {
+	if target == "marker" {
+		if err := root.WriteFile(filepath.Join(stageDir, "new-picoclaw-desktop.exe"), []byte("new desktop"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if retain, err := replaceExecutables(root, [2]bool{true, true}, true); retain || err == nil {
 		t.Fatalf("replaceExecutables = %t, %v, want a restored installation and an error", retain, err)
 	}
 	for _, name := range executableNames {
@@ -84,5 +99,44 @@ func TestReplaceExecutablesRollsBackBothAfterPublishFailure(t *testing.T) {
 		if err != nil || string(contents) != "old-"+name {
 			t.Fatalf("installed %s = %q, %v", name, contents, err)
 		}
+	}
+}
+
+func TestPreparePortableMarker(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, dir := range []string{"bin", stageDir} {
+		if err := root.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range executableNames {
+		if err := root.WriteFile(filepath.Join(stageDir, "new-"+name), []byte(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if publish, err := preparePortableMarker(root); err != nil || !publish {
+		t.Fatalf("new marker: publish = %t, error = %v", publish, err)
+	}
+	if _, err := root.Lstat(portable.MarkerName); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("marker existed before publishing the executables: %v", err)
+	}
+	if _, err := replaceExecutables(root, [2]bool{}, true); err != nil {
+		t.Fatal(err)
+	}
+	if contents, err := root.ReadFile(portable.MarkerName); err != nil || string(contents) != portable.MarkerContents {
+		t.Fatalf("published marker = %q, %v", contents, err)
+	}
+	if publish, err := preparePortableMarker(root); err != nil || publish {
+		t.Fatalf("existing marker: publish = %t, error = %v", publish, err)
+	}
+	if err := root.WriteFile(portable.MarkerName, []byte("unrecognized marker"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := preparePortableMarker(root); err == nil {
+		t.Fatal("preparePortableMarker accepted an unexpected marker")
 	}
 }

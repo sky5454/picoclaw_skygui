@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/portable"
 	"github.com/sky5454/picoclaw_skygui/webgui/backend/startupprefs"
 )
 
@@ -44,6 +45,13 @@ func TestPortableInstallPathPrecedence(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(reset, "bin", "picoclaw.exe"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	marked := t.TempDir()
+	if err := os.Mkdir(filepath.Join(marked, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(marked, portable.MarkerName), []byte(portable.MarkerContents), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	fresh := t.TempDir()
 	freshData := filepath.Join(fresh, "data")
 	freshTemp := filepath.Join(fresh, "cache", "tmp")
@@ -62,6 +70,7 @@ func TestPortableInstallPathPrecedence(t *testing.T) {
 		{name: "no installation cache", executable: filepath.Join(incomplete, "bin", "picoclaw-desktop.exe")},
 		{name: "no installation data directory", executable: filepath.Join(noData, "bin", "picoclaw-desktop.exe")},
 		{name: "paired installation after profile and cache reset", executable: filepath.Join(reset, "bin", "picoclaw-desktop.exe"), wantHome: filepath.Join(reset, "data"), wantTemp: filepath.Join(reset, "cache", "tmp")},
+		{name: "marked installation after profile and cache reset", executable: filepath.Join(marked, "bin", "picoclaw-desktop.exe"), wantHome: filepath.Join(marked, "data"), wantTemp: filepath.Join(marked, "cache", "tmp")},
 		{name: "fresh installation without config", executable: filepath.Join(fresh, "bin", "picoclaw-desktop.exe"), wantHome: freshData, wantTemp: freshTemp},
 	}
 	for _, test := range tests {

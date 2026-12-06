@@ -14,6 +14,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sipeed/picoclaw/pkg/portable"
 	"github.com/sky5454/picoclaw_skygui/webgui/backend"
 	"github.com/sky5454/picoclaw_skygui/webgui/backend/startupprefs"
 	"github.com/sky5454/picoclaw_skygui/webgui/backend/utils"
@@ -67,10 +68,13 @@ func portableInstallPaths(executable, explicitHome, explicitConfig string) (data
 	if explicitHome != "" || explicitConfig != "" || !filepath.IsAbs(executable) || !strings.EqualFold(filepath.Base(bin), "bin") {
 		return "", ""
 	}
+	if dataHome, tempDir := portable.Paths(executable); dataHome != "" {
+		return dataHome, tempDir
+	}
 	root := filepath.Dir(bin)
 	dataHome = filepath.Join(root, "data")
 	tempDir = filepath.Join(root, "cache", "tmp")
-	// A paired installation remains portable when its profile or cache is reset.
+	// Preserve the old layout for an executable that the user renamed.
 	if info, err := os.Stat(filepath.Join(bin, "picoclaw.exe")); err == nil && info.Mode().IsRegular() {
 		return dataHome, tempDir
 	}

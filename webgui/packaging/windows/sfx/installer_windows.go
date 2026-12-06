@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/sipeed/picoclaw/pkg/portable"
 	"golang.org/x/sys/windows"
 )
 
 const (
 	stageDir          = ".picoclaw-update"
+	stagedMarker      = "portable-marker"
 	maxExecutableSize = 256 << 20
 )
 
@@ -92,8 +94,16 @@ func install(archive *zip.Reader, destination string) (err error) {
 				}
 			}
 		}
+		removeErr := root.Remove(filepath.Join(stageDir, stagedMarker))
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
 		err = errors.Join(err, root.Remove(stageDir))
 	}()
+	publishMarker, err := preparePortableMarker(root)
+	if err != nil {
+		return fmt.Errorf("prepare portable installation marker: %w", err)
+	}
 	for i, entry := range entries {
 		if err := extractExecutable(root, filepath.Join(stageDir, "new-"+executableNames[i]), entry); err != nil {
 			return fmt.Errorf("extract %s: %w", entry.Name, err)
@@ -122,11 +132,44 @@ func install(archive *zip.Reader, destination string) (err error) {
 		exists[i] = true
 	}
 
-	keepStage, err = replaceExecutables(root, exists)
+	keepStage, err = replaceExecutables(root, exists, publishMarker)
 	if keepStage {
 		err = fmt.Errorf("rollback incomplete; previous executables are saved in %s: %w", filepath.Join(destination, stageDir), err)
 	}
 	return err
+}
+
+func preparePortableMarker(root *os.Root) (publish bool, err error) {
+	info, err := root.Lstat(portable.MarkerName)
+	if errors.Is(err, os.ErrNotExist) {
+		file, err := root.OpenFile(filepath.Join(stageDir, stagedMarker), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return false, err
+		}
+		_, err = file.WriteString(portable.MarkerContents)
+		if err == nil {
+			err = file.Sync()
+		}
+		return err == nil, errors.Join(err, file.Close())
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() || isReparsePoint(info) {
+		return false, fmt.Errorf("%s must be a regular file", portable.MarkerName)
+	}
+	file, err := root.Open(portable.MarkerName)
+	if err != nil {
+		return false, err
+	}
+	contents, err := io.ReadAll(io.LimitReader(file, int64(len(portable.MarkerContents)+1)))
+	if err := errors.Join(err, file.Close()); err != nil {
+		return false, err
+	}
+	if string(contents) != portable.MarkerContents {
+		return false, fmt.Errorf("unexpected contents in %s", portable.MarkerName)
+	}
+	return false, nil
 }
 
 func ensureDirectory(root *os.Root, name string) error {
@@ -184,7 +227,7 @@ func validateExecutable(file io.ReaderAt) error {
 	return nil
 }
 
-func replaceExecutables(root *os.Root, exists [len(executableNames)]bool) (keepStage bool, err error) {
+func replaceExecutables(root *os.Root, exists [len(executableNames)]bool, publishMarker bool) (keepStage bool, err error) {
 	var backedUp, published [len(executableNames)]bool
 	defer func() {
 		if err == nil {
@@ -222,6 +265,11 @@ func replaceExecutables(root *os.Root, exists [len(executableNames)]bool) (keepS
 			return false, fmt.Errorf("install %s: %w", name, err)
 		}
 		published[i] = true
+	}
+	if publishMarker {
+		if err := root.Rename(filepath.Join(stageDir, stagedMarker), portable.MarkerName); err != nil {
+			return false, fmt.Errorf("install portable marker: %w", err)
+		}
 	}
 	return false, nil
 }

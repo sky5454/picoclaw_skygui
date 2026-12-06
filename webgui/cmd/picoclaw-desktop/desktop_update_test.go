@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sky5454/picoclaw_skygui/webgui/core/api"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/api"
 )
 
 func TestDesktopReleaseAPIURL(t *testing.T) {

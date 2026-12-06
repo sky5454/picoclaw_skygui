@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"sync"
 
-	"github.com/sky5454/picoclaw_skygui/webgui/core/startupprefs"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/startupprefs"
 )
 
 type autoStartRequest struct {

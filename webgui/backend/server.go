@@ -1,5 +1,5 @@
-// Package core runs the PicoClaw management API and WebSocket proxy for a GUI host.
-package core
+// Package backend runs the PicoClaw management API and WebSocket proxy for a GUI host.
+package backend
 
 import (
 	"context"
@@ -17,11 +17,11 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/netbind"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/api"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/dashboardauth"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/launcherconfig"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/api"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/dashboardauth"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/launcherconfig"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/middleware"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/utils"
 )
 
 // Options configures the service for a browser or desktop host.
@@ -69,7 +69,7 @@ var running atomic.Bool
 // standalone launcher, then starts or attaches to the gateway when configured.
 func Start(opts Options) (*Server, error) {
 	if !running.CompareAndSwap(false, true) {
-		return nil, errors.New("a launcher core is already active in this process")
+		return nil, errors.New("a dashboard backend is already active in this process")
 	}
 	s, err := start(opts)
 	if err != nil {

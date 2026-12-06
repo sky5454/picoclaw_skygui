@@ -19,7 +19,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/auth"
 	"github.com/sipeed/picoclaw/pkg/config"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/utils"
 )
 
 func startLongRunningProcess(t *testing.T) *exec.Cmd {

@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/startupprefs"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/middleware"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/startupprefs"
 )
 
 func TestResolveLaunchCommandUsesCurrentExecutableConfigAndHome(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/middleware"
 )
 
 const (

@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"github.com/sipeed/picoclaw/pkg/gatewayipc"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/launcherconfig"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/launcherconfig"
 )
 
 // Handler serves HTTP API requests.

@@ -10,7 +10,7 @@ For LINE, point the callback URL at the WebGUI dashboard address and keep the co
 
 | Directory | Responsibility |
 | --- | --- |
-| `core/` | Bind listeners, load configuration, serve authenticated management routes, and manage the gateway process |
+| `backend/` | Bind listeners, load configuration, serve authenticated management routes, and manage the gateway process |
 | `cmd/picoclaw-desktop/` | Native window, system tray, single-instance handling, browser mode, and executable updates |
 | `desktopbridge/` | Native file dialogs and one-use file transfers for the trusted desktop window |
 | `frontend/` | Vue 3 and Arco workbench hosting the existing React chat and administration pages. The desktop executable embeds the Vite build |
@@ -70,7 +70,9 @@ Run `.\webgui\build.ps1 -DesktopOnly` from the repository root to build the work
 
 The desktop window uses Wails native dialogs to select files and folders and choose where to save exports. File transfers use expiring, single-use credentials and require both dashboard authentication and the desktop window credential. Browser mode uses browser file selection, clipboard, and downloads where supported.
 
-`core.Start` returns the ordinary dashboard `URL` and a `LaunchURL` for the local view. The latter may contain a one-time login grant. The desktop host also adds an in-process credential to its window launch URL. Use the ordinary `URL` for logging and display.
+`backend.Start` returns the ordinary dashboard `URL` and a `LaunchURL` for the local view. The latter may contain a one-time login grant. The desktop host also adds an in-process credential to its window launch URL. Use the ordinary `URL` for logging and display.
+
+New Go hosts import `github.com/sky5454/picoclaw_skygui/webgui/backend`. The original `webgui/core` root package keeps `Start`, `Options`, and `Server` available for existing hosts. [Backend entry point](backend/server.go)
 
 ## Local workbench shell
 

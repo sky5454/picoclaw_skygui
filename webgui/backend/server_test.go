@@ -1,4 +1,4 @@
-package core
+package backend
 
 import (
 	"io"
@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func TestHostCanCloseAndReopenCore(t *testing.T) {
+func TestHostCanCloseAndReopenBackend(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("PICOCLAW_HOME", dataDir)
 	configPath := filepath.Join(dataDir, "config.json")

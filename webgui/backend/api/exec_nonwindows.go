@@ -13,7 +13,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/utils"
 )
 
 func launcherExecCommand(name string, args ...string) *exec.Cmd {

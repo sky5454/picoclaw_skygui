@@ -12,7 +12,7 @@
 | 微信 Wasm 插件 | 实现 iLink 协议。构造扫码、查状态、长轮询和发送文本的请求，解析服务端报文，提取入站消息、下一游标、回复所需的上下文和错误类型。处理微信自己的回复额度，给最终回复留出空间。 |
 | CLI 与 WebGUI | 通过 Go 宿主的渠道能力发起登录，展示二维码、扫码进度和账号状态。首绑时用临时登录实例完成扫码，取得账号凭据后再启动轮询。WebGUI 现有登录入口委托给宿主。关闭界面后由网关继续收发。 |
 
-当前 `picoclaw_afj` 的 Agent Plugins 1.0.0 能提供 Skills、MCP 和可选 Hooks。微信通过编译进 Go 的工厂注册，WebGUI 的扫码入口也直接调用微信包。第一版要打通网关工厂、账号配置、CLI 登录和 WebGUI 登录四处接入点。现有包沿用原来的加载方式。[插件包][pico-plugins] · [渠道接口][pico-channel] · [微信工厂与轮询][pico-weixin] · [CLI 登录][pico-cli] · [WebGUI 登录](../webgui/core/api/weixin.go)
+在移植基线中，`picoclaw_afj` 的 Agent Plugins 1.0.0 提供 Skills、MCP 和可选 Hooks，微信通过编译进 Go 的工厂注册。WebGUI 的扫码入口现通过 IPC 或独立核心 CLI 调用引擎。第一版涵盖网关工厂、账号配置、CLI 登录和 WebGUI 登录。现有包沿用原来的加载方式。[插件包][pico-plugins] · [渠道接口][pico-channel] · [微信工厂与轮询][pico-weixin] · [CLI 登录][pico-cli] · [WebGUI 登录](../webgui/backend/api/weixin.go)
 
 ### 共同接口与调用时序
 
@@ -61,7 +61,7 @@ This is a proposed iteration contract. A user should be able to upgrade a channe
 | Weixin Wasm plugin | Implement iLink request construction and response parsing for QR login, status, polling and text delivery. Produce normalized messages, cursor updates, private reply context and protocol errors. Apply iLink reply limits and reserve capacity for the final reply. |
 | CLI and WebGUI | Invoke the Go host's channel login capability and display the QR and account status. First-time setup uses a temporary login instance, starting the poller only after credentials are available. Delegate the existing WebGUI login endpoints to the host. The gateway keeps receiving messages after the UI closes. |
 
-The current fork supports Agent Plugins 1.0.0 for skills, MCP and optional hooks. Weixin registers a compiled Go factory. The WebGUI login handler imports Weixin directly. Integration therefore covers the gateway factory, account configuration, CLI login and WebGUI login while preserving existing package behavior. [Plugin packages][pico-plugins] · [Channel interface][pico-channel] · [Weixin factory and poller][pico-weixin] · [CLI login][pico-cli] · [WebGUI login](../webgui/core/api/weixin.go)
+At the migration baseline, the fork supported Agent Plugins 1.0.0 for skills, MCP and optional hooks, and Weixin registered a compiled Go factory. WebGUI now sends QR login requests to the engine over IPC or through its standalone CLI. Integration covers the gateway factory, account configuration, CLI login and WebGUI login while preserving existing package behavior. [Plugin packages][pico-plugins] · [Channel interface][pico-channel] · [Weixin factory and poller][pico-weixin] · [CLI login][pico-cli] · [WebGUI login](../webgui/backend/api/weixin.go)
 
 ### Shared contract
 

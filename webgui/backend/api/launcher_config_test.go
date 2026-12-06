@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sky5454/picoclaw_skygui/webgui/core/launcherconfig"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/launcherconfig"
 )
 
 func TestGetLauncherConfigUsesRuntimeFallback(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/memory"
 	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/middleware"
 )
 
 func TestChannelConversationsScopeAuthorizationAndLegacyHistory(t *testing.T) {

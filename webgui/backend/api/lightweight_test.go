@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sky5454/picoclaw_skygui/webgui/core/desktopsettings"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/desktopsettings"
 )
 
 func TestLightweightSettingsSurviveReopen(t *testing.T) {

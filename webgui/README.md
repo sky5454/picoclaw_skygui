@@ -10,7 +10,7 @@ WebGUI 仓库维护前端和后端，Agent 引擎由本体仓库的 `webgui_core
 
 | 目录 | 职责 |
 | --- | --- |
-| `core/` | 绑定监听地址，加载配置，挂载管理 API 和认证中间件，管理网关子进程 |
+| `backend/` | 绑定监听地址，加载配置，挂载管理 API 和认证中间件，管理网关子进程 |
 | `cmd/picoclaw-desktop/` | 原生窗口、系统托盘、单实例管理、浏览器模式和程序更新 |
 | `desktopbridge/` | 为受信任的桌面窗口提供原生文件对话框和一次性文件传输 |
 | `frontend/` | Vue 3 与 Arco 工作台外壳，复用 React 会话和管理页面。Vite 产物嵌入桌面程序 |
@@ -68,7 +68,9 @@ $env:PICOCLAW_HOME = 'I:\PicoClaw\data'
 
 桌面窗口使用 Wails 原生对话框选择文件和文件夹，以及选择导出的保存位置。选定的文件通过限时、一次性的传输凭据读写。传输同时要求面板登录和桌面窗口凭据。浏览器版在各项功能支持的范围内使用浏览器的文件选择、剪贴板与下载功能。
 
-`core.Start` 返回普通面板地址 `URL` 和用于本地启动的 `LaunchURL`。`LaunchURL` 可能携带一次性登录凭据，桌面窗口的启动地址还会附加进程内的原生桥接凭据。日志和对外展示使用普通的 `URL`。
+`backend.Start` 返回普通面板地址 `URL` 和用于本地启动的 `LaunchURL`。`LaunchURL` 可能携带一次性登录凭据，桌面窗口的启动地址还会附加进程内的原生桥接凭据。日志和对外展示使用普通的 `URL`。
+
+新 Go 宿主从 `github.com/sky5454/picoclaw_skygui/webgui/backend` 导入后端。原 `webgui/core` 根包继续提供 `Start`、`Options` 和 `Server`，兼容已有的嵌入代码。[后端入口](backend/server.go)
 
 ## 本机工作台 Shell
 

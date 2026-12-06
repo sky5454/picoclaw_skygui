@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/utils"
 )
 
 type systemVersionResponse struct {

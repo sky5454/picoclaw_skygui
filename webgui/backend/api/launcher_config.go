@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/sky5454/picoclaw_skygui/webgui/core/launcherconfig"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/launcherconfig"
 )
 
 type launcherConfigPayload struct {

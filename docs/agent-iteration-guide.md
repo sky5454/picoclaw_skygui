@@ -107,8 +107,8 @@ This synthetic `server/discover` result excerpt uses `logs.search` as the exampl
 [mcp-patterns]: https://github.com/openai/mcp-extensions/blob/39f91ad0bdf1435aadb879172ab2467d0e97cead/docs/patterns.md
 [mcp-demo]: https://github.com/openai/mcp-extensions/tree/39f91ad0bdf1435aadb879172ab2467d0e97cead/plugins/bits-and-bolts
 [pico-events]: ../webgui/frontend/src/features/chat/protocol.ts
-[pico-history]: ../webgui/core/api/session.go
-[pico-preview]: ../webgui/core/api/file_preview.go
+[pico-history]: ../webgui/backend/api/session.go
+[pico-preview]: ../webgui/backend/api/file_preview.go
 [pico-steer]: https://github.com/sky5454/picoclaw_afj/blob/3d6142cf89d1e04692f35c82d651d15d511b4d76/pkg/agent/steering.go
 [pico-artifacts]: https://github.com/sky5454/picoclaw_afj/blob/3d6142cf89d1e04692f35c82d651d15d511b4d76/pkg/tools/shared/artifact.go
 [pico-approval]: https://github.com/sky5454/picoclaw_afj/blob/3d6142cf89d1e04692f35c82d651d15d511b4d76/pkg/agent/exec_approval.go

@@ -10,7 +10,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/utils"
 	"golang.org/x/sys/windows"
 )
 

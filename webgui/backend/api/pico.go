@@ -13,7 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/middleware"
 )
 
 // registerPicoRoutes binds Pico Channel management endpoints to the ServeMux.

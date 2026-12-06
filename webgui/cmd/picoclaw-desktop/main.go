@@ -14,16 +14,16 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sky5454/picoclaw_skygui/webgui/core"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/startupprefs"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/startupprefs"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/utils"
 	"github.com/sky5454/picoclaw_skygui/webgui/frontend"
 )
 
 const appName = "PicoClaw"
 
 type commandOptions struct {
-	core        core.Options
+	backend     backend.Options
 	console     bool
 	startHidden bool
 	home        string
@@ -102,8 +102,8 @@ func parseCommandOptions(args []string, output io.Writer) (commandOptions, error
 	flags.BoolVar(&opts.startHidden, "no-browser", false, "Alias for -start-hidden")
 	flags.BoolVar(&opts.console, "console", false, "Run the web dashboard without the native window or system tray")
 	flags.StringVar(&opts.language, "lang", "", "Tray language (en or zh); defaults to the system locale")
-	flags.BoolVar(&opts.core.Debug, "d", false, "Enable debug logging")
-	flags.BoolVar(&opts.core.Debug, "debug", false, "Enable debug logging")
+	flags.BoolVar(&opts.backend.Debug, "d", false, "Enable debug logging")
+	flags.BoolVar(&opts.backend.Debug, "debug", false, "Enable debug logging")
 	if err := flags.Parse(args); err != nil {
 		return opts, err
 	}
@@ -114,11 +114,11 @@ func parseCommandOptions(args []string, output io.Writer) (commandOptions, error
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "port":
-			opts.core.Port = port
+			opts.backend.Port = port
 		case "host":
-			opts.core.Host = host
+			opts.backend.Host = host
 		case "public":
-			opts.core.Public = public
+			opts.backend.Public = public
 		case "start-hidden", "no-browser":
 			hiddenExplicit = true
 		}
@@ -137,12 +137,12 @@ func parseCommandOptions(args []string, output io.Writer) (commandOptions, error
 		opts.home = absoluteHome
 		effectiveHome = absoluteHome
 	}
-	opts.core.ConfigPath = os.Getenv(config.EnvConfig)
-	if opts.core.ConfigPath == "" {
-		opts.core.ConfigPath = filepath.Join(effectiveHome, "config.json")
+	opts.backend.ConfigPath = os.Getenv(config.EnvConfig)
+	if opts.backend.ConfigPath == "" {
+		opts.backend.ConfigPath = filepath.Join(effectiveHome, "config.json")
 	}
 	if flags.NArg() == 1 {
-		opts.core.ConfigPath = flags.Arg(0)
+		opts.backend.ConfigPath = flags.Arg(0)
 	}
 	if *login && !hiddenExplicit {
 		silent, err := startupprefs.LoadSilent(effectiveHome)
@@ -151,19 +151,19 @@ func parseCommandOptions(args []string, output io.Writer) (commandOptions, error
 		}
 		opts.startHidden = silent
 	}
-	opts.core.LocalAutoLogin = !opts.startHidden
-	opts.core.UpdateSelf = updateDesktop
+	opts.backend.LocalAutoLogin = !opts.startHidden
+	opts.backend.UpdateSelf = updateDesktop
 	return opts, nil
 }
 
-func withCore(opts commandOptions, dataHome string, use func(*core.Server) error) (err error) {
+func withBackend(opts commandOptions, dataHome string, use func(*backend.Server) error) (err error) {
 	finishPanicLog, err := logger.InitPanic(filepath.Join(dataHome, "logs", "launcher_panic.log"))
 	if err != nil {
 		return err
 	}
 	defer finishPanicLog()
-	if !opts.console || opts.core.Debug {
-		if !opts.core.Debug {
+	if !opts.console || opts.backend.Debug {
+		if !opts.backend.Debug {
 			logger.DisableConsole()
 		}
 		if err := logger.EnableFileLogging(filepath.Join(dataHome, "logs", "launcher.log")); err != nil {
@@ -176,21 +176,21 @@ func withCore(opts commandOptions, dataHome string, use func(*core.Server) error
 			logger.Errorf("PicoClaw desktop: %v", err)
 		}
 	}()
-	if opts.core.Debug {
+	if opts.backend.Debug {
 		logger.SetLevel(logger.DEBUG)
 	} else {
-		logger.SetLevelFromString(config.ResolveGatewayLogLevel(opts.core.ConfigPath))
+		logger.SetLevelFromString(config.ResolveGatewayLogLevel(opts.backend.ConfigPath))
 	}
-	opts.core.Frontend, err = frontend.Bundle()
+	opts.backend.Frontend, err = frontend.Bundle()
 	if err != nil {
 		return err
 	}
-	service, err := core.Start(opts.core)
+	service, err := backend.Start(opts.backend)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, service.Close()) }()
-	if opts.console || opts.core.Debug {
+	if opts.console || opts.backend.Debug {
 		fmt.Print(utils.Banner)
 		fmt.Fprintln(os.Stdout, "Dashboard:", service.URL)
 		if service.PublicURL != "" {
@@ -204,7 +204,7 @@ func withCore(opts commandOptions, dataHome string, use func(*core.Server) error
 }
 
 func runConsole(opts commandOptions) error {
-	return withCore(opts, utils.GetPicoclawHome(), func(service *core.Server) error {
+	return withBackend(opts, utils.GetPicoclawHome(), func(service *backend.Server) error {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if !opts.startHidden {

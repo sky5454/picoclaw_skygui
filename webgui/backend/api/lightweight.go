@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/sky5454/picoclaw_skygui/webgui/core/desktopsettings"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/desktopsettings"
 )
 
 func (h *Handler) handleGetLightweight(w http.ResponseWriter, _ *http.Request) {

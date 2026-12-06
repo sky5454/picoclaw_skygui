@@ -1,4 +1,4 @@
-package core
+package backend
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/netbind"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/launcherconfig"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/launcherconfig"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/middleware"
 )
 
 func TestShouldEnableLocalAutoLogin(t *testing.T) {

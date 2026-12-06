@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/desktopsettings"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/desktopsettings"
 	"github.com/sky5454/picoclaw_skygui/webgui/desktopbridge"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"

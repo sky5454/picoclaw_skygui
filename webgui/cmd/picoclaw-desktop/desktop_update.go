@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/updater"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/api"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/api"
 )
 
 const (

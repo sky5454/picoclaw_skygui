@@ -16,7 +16,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/gatewayipc"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/middleware"
 )
 
 func newPicoProxyRequest(method, path string) *http.Request {

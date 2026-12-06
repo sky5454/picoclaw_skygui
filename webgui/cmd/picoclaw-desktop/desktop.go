@@ -18,8 +18,8 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sky5454/picoclaw_skygui/webgui/core"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/utils"
 	"github.com/sky5454/picoclaw_skygui/webgui/desktopbridge"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -43,13 +43,13 @@ func runDesktop(opts commandOptions) error {
 	profilePath := filepath.Join(dataHome, "desktop", "webview2")
 	profileID := desktopProfileID(dataHome)
 	var showWindow func()
-	var activeCore atomic.Pointer[core.Server]
+	var activeBackend atomic.Pointer[backend.Server]
 	bridge := desktopbridge.New()
 	closeBridge := sync.OnceFunc(func() { bridge.Close() })
 	defer closeBridge()
 	closeDesktop := func() {
 		closeBridge()
-		if service := activeCore.Load(); service != nil {
+		if service := activeBackend.Load(); service != nil {
 			if err := service.Close(); err != nil {
 				logger.Errorf("Close PicoClaw dashboard and gateway: %v", err)
 			}
@@ -102,15 +102,15 @@ func runDesktop(opts commandOptions) error {
 			return fmt.Errorf("create WebView2 profile directory: %w", err)
 		}
 	}
-	opts.core.DesktopTransfers = bridge
-	return withCore(opts, dataHome, func(service *core.Server) error {
-		activeCore.Store(service)
+	opts.backend.DesktopTransfers = bridge
+	return withBackend(opts, dataHome, func(service *backend.Server) error {
+		activeBackend.Store(service)
 		if !isLoopbackDashboard(service.URL, service.LaunchURL) {
 			return errors.New("PicoClaw desktop requires a loopback dashboard listener; include 127.0.0.1 in -host or use -console")
 		}
 		bridge.SetOrigin(service.URL)
 		window := &workbenchWindow{
-			app: app, bridge: bridge, configPath: opts.core.ConfigPath,
+			app: app, bridge: bridge, configPath: opts.backend.ConfigPath,
 			firstURL: service.LaunchURL, reopenURL: service.URL,
 		}
 		app.Window.OnCreate(window.onCreate)
@@ -158,7 +158,7 @@ func isLoopbackDashboard(origin, launchURL string) bool {
 	return err == nil && ip.Unmap().IsLoopback()
 }
 
-func configureTray(app *application.App, service *core.Server, labels trayLabels, window *workbenchWindow) {
+func configureTray(app *application.App, service *backend.Server, labels trayLabels, window *workbenchWindow) {
 	tray := app.SystemTray.New().SetIcon(appIcon)
 	tray.SetTooltip(appName)
 	tray.OnClick(func() { application.InvokeAsync(window.show) })

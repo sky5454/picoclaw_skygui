@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/launcherconfig"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/launcherconfig"
 )
 
 func TestBuildWsURLUsesRequestHostWhenLauncherPublicSaved(t *testing.T) {

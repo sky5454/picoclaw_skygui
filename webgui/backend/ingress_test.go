@@ -1,4 +1,4 @@
-package core
+package backend
 
 import (
 	"bufio"
@@ -16,7 +16,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/gatewayipc"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/middleware"
 )
 
 const ingressTestTimeout = 5 * time.Second

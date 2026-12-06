@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sky5454/picoclaw_skygui/webgui/core/startupprefs"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/startupprefs"
 )
 
 func TestPortableInstallPathPrecedence(t *testing.T) {
@@ -79,7 +79,7 @@ func TestCommandOptionsPreserveCoreDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.core.Host != nil || opts.core.Port != nil || opts.core.Public != nil || opts.startHidden || !opts.core.LocalAutoLogin {
+	if opts.backend.Host != nil || opts.backend.Port != nil || opts.backend.Public != nil || opts.startHidden || !opts.backend.LocalAutoLogin {
 		t.Fatalf("unexpected default dashboard or startup overrides: %+v", opts)
 	}
 
@@ -87,8 +87,8 @@ func TestCommandOptionsPreserveCoreDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.core.Host == nil || *opts.core.Host != "::1" || opts.core.Port == nil || *opts.core.Port != 18916 ||
-		opts.core.Public == nil || *opts.core.Public || opts.core.ConfigPath != "test.json" || !opts.startHidden || opts.core.LocalAutoLogin {
+	if opts.backend.Host == nil || *opts.backend.Host != "::1" || opts.backend.Port == nil || *opts.backend.Port != 18916 ||
+		opts.backend.Public == nil || *opts.backend.Public || opts.backend.ConfigPath != "test.json" || !opts.startHidden || opts.backend.LocalAutoLogin {
 		t.Fatalf("explicit dashboard or startup options were lost: %+v", opts)
 	}
 }
@@ -111,8 +111,8 @@ func TestLoginLaunchUsesSavedPreferenceAndExplicitDataHome(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			args := append(test.flags, "-home", home, "--", configPath)
 			opts, err := parseCommandOptions(args, io.Discard)
-			if err != nil || opts.startHidden != test.hidden || opts.core.LocalAutoLogin == test.hidden ||
-				opts.home != home || opts.core.ConfigPath != configPath {
+			if err != nil || opts.startHidden != test.hidden || opts.backend.LocalAutoLogin == test.hidden ||
+				opts.home != home || opts.backend.ConfigPath != configPath {
 				t.Fatalf("parseCommandOptions(%q) = %+v, %v", args, opts, err)
 			}
 		})
@@ -121,7 +121,7 @@ func TestLoginLaunchUsesSavedPreferenceAndExplicitDataHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts, err := parseCommandOptions([]string{"-login", "-home", home}, io.Discard)
-	if err != nil || opts.startHidden || !opts.core.LocalAutoLogin || opts.core.ConfigPath != filepath.Join(home, "config.json") {
+	if err != nil || opts.startHidden || !opts.backend.LocalAutoLogin || opts.backend.ConfigPath != filepath.Join(home, "config.json") {
 		t.Fatalf("visible login options = %+v, error = %v", opts, err)
 	}
 	opts, err = parseCommandOptions([]string{"-no-browser", "-home", home}, io.Discard)

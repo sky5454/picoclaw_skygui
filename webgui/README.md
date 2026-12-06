@@ -43,7 +43,7 @@ WebGUI 仓库维护前端和后端，Agent 引擎由本体仓库的 `webgui_core
 
 ### 打包与安装 Windows x64 发布版
 
-在仓库根目录运行 `.\webgui\build.ps1 -PackageRelease`。发布文件位于 `webgui/build/release`，包括独立的 `picoclaw.exe` 和桌面/Web 自解压 ZIP `PicoClaw-WebGUI-windows-amd64-setup.exe`。
+在 Windows x64 的仓库根目录运行 `.\webgui\build.ps1 -PackageRelease`。发布文件位于 `webgui/build/release`，包括独立的 `picoclaw.exe`、`PicoClaw-WebGUI-windows-amd64-setup.exe` 和两个 [Windows 纯 Web 压缩包](../docs/webgui-release.md#简体中文)。
 
 双击安装包，选择或新建一个安装目录。打开该目录中的 `bin\picoclaw-desktop.exe` 即可启动工作台，首次启动会初始化 `data`。升级时先从托盘退出桌面版并停止该目录下运行的 PicoClaw，再用新版安装包选择原目录。安装包会成对替换 `bin` 内的两个程序，并保留已有数据、缓存及其他文件。
 

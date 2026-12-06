@@ -3,6 +3,7 @@ param(
     [string]$OutputDirectory,
     [switch]$PackageRelease,
     [switch]$DesktopOnly,
+    [switch]$ReuseFrontend,
     [string]$CoreBinary
 )
 
@@ -19,6 +20,7 @@ if (-not $OutputDirectory) {
 $destination = [IO.Path]::GetFullPath($OutputDirectory)
 $environment = @{
     GOWORK = $env:GOWORK
+    GOTOOLCHAIN = $env:GOTOOLCHAIN
     GOOS = $env:GOOS
     GOARCH = $env:GOARCH
     CGO_ENABLED = $env:CGO_ENABLED
@@ -27,10 +29,14 @@ $stagingDirectory = $null
 $desktopResource = $null
 $setupResource = $null
 $stagedFiles = @()
+$stagedDirectories = @()
 
 Push-Location $PSScriptRoot
 try {
     $env:GOWORK = 'off'
+    $goLine = Select-String -LiteralPath go.mod -Pattern '^go (\d+\.\d+\.\d+)$'
+    if (-not $goLine) { throw 'Expected a pinned Go release in go.mod' }
+    $env:GOTOOLCHAIN = "go$($goLine.Matches[0].Groups[1].Value)"
     $goHost = go env -json GOHOSTOS GOHOSTARCH | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the Go host platform' }
     if ($goHost.GOHOSTOS -ne 'windows' -or $goHost.GOHOSTARCH -notin @('amd64', 'arm64')) {
@@ -63,14 +69,20 @@ try {
         }
     }
 
-    Push-Location frontend
-    try {
-        & corepack.cmd pnpm install --frozen-lockfile
-        if ($LASTEXITCODE -ne 0) { throw "pnpm install failed ($LASTEXITCODE)" }
-        & corepack.cmd pnpm run build
-        if ($LASTEXITCODE -ne 0) { throw "frontend build failed ($LASTEXITCODE)" }
-    } finally {
-        Pop-Location
+    if ($ReuseFrontend) {
+        if (-not (Test-Path -LiteralPath 'frontend/dist/index.html' -PathType Leaf)) {
+            throw '-ReuseFrontend requires a built frontend/dist/index.html'
+        }
+    } else {
+        Push-Location frontend
+        try {
+            & corepack.cmd pnpm install --frozen-lockfile
+            if ($LASTEXITCODE -ne 0) { throw "pnpm install failed ($LASTEXITCODE)" }
+            & corepack.cmd pnpm run build
+            if ($LASTEXITCODE -ne 0) { throw "frontend build failed ($LASTEXITCODE)" }
+        } finally {
+            Pop-Location
+        }
     }
 
     $guiRevision = git rev-parse --short=12 HEAD
@@ -82,7 +94,8 @@ try {
     $buildTime = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
     $commonFlags = "-s -w -X $pkg.BuildTime=$buildTime -X $pkg.GoVersion=$goVersion"
     $engineFlags = "$commonFlags -X $pkg.Version=$engineVersion -X $pkg.GitCommit=$engineRevision"
-    $desktopFlags = "-H=windowsgui $commonFlags -X $pkg.Version=webgui-$guiRevision -X $pkg.GitCommit=$guiRevision"
+    $webFlags = "$commonFlags -X $pkg.Version=webgui-$guiRevision -X $pkg.GitCommit=$guiRevision"
+    $desktopFlags = "-H=windowsgui $webFlags"
 
     $stagingDirectory = Join-Path $destination ([guid]::NewGuid().ToString('N'))
     [IO.Directory]::CreateDirectory($stagingDirectory) | Out-Null
@@ -118,8 +131,46 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Windows self-extractor build failed ($LASTEXITCODE)" }
         & go run -mod=readonly ./packaging/windows/sfx -pack -stub $stub -bin $stagingDirectory -out $setup
         if ($LASTEXITCODE -ne 0) { throw "Windows self-extracting ZIP could not be created ($LASTEXITCODE)" }
-        Move-Item -Force -LiteralPath $engine, $setup -Destination $destination
-        Write-Output "Windows x64 release assets built in $destination"
+        $engineDir = go list -mod=readonly -m -f '{{.Dir}}' github.com/sipeed/picoclaw
+        if ($LASTEXITCODE -ne 0 -or -not $engineDir) { throw 'Cannot locate the pinned engine license' }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archives = foreach ($arch in @('amd64', 'arm64')) {
+            $env:GOARCH = $arch
+            $name = "PicoClaw-WebGUI-windows-$arch"
+            $package = Join-Path $stagingDirectory $name
+            $bin = Join-Path $package 'bin'
+            $share = Join-Path $package 'share'
+            $licenses = Join-Path $share 'licenses'
+            $licenseDir = Join-Path $licenses 'picoclaw'
+            $stagedDirectories += @($licenseDir, $licenses, $share, $bin, $package)
+
+            $webCore = Join-Path $bin 'picoclaw.exe'
+            $web = Join-Path $bin 'picoclaw-web.exe'
+            $marker = Join-Path $package '.picoclaw-portable'
+            $webLicense = Join-Path $licenseDir 'WebGUI-LICENSE'
+            $webNotice = Join-Path $licenseDir 'WebGUI-NOTICE.md'
+            $coreLicense = Join-Path $licenseDir 'Core-LICENSE'
+            $archive = Join-Path $stagingDirectory "$name.zip"
+            $stagedFiles += @($webCore, $web, $marker, $webLicense, $webNotice, $coreLicense, $archive)
+            [IO.Directory]::CreateDirectory($bin) | Out-Null
+            [IO.Directory]::CreateDirectory($licenseDir) | Out-Null
+            if ($arch -eq 'amd64') {
+                [IO.File]::Copy($engine, $webCore)
+            } else {
+                & go build -p=2 -mod=readonly -trimpath -tags goolm,stdjson -ldflags $engineFlags -o $webCore github.com/sipeed/picoclaw/cmd/picoclaw
+                if ($LASTEXITCODE -ne 0) { throw "Windows $arch engine build failed ($LASTEXITCODE)" }
+            }
+            & go build -p=2 -mod=readonly -trimpath -tags production,goolm,stdjson -ldflags $webFlags -o $web ./cmd/picoclaw-web
+            if ($LASTEXITCODE -ne 0) { throw "Windows $arch Web server build failed ($LASTEXITCODE)" }
+            [IO.File]::WriteAllText($marker, "PicoClaw portable installation v1`n")
+            [IO.File]::Copy((Join-Path $PSScriptRoot 'LICENSE'), $webLicense)
+            [IO.File]::Copy((Join-Path $PSScriptRoot 'NOTICE.md'), $webNotice)
+            [IO.File]::Copy((Join-Path $engineDir 'LICENSE'), $coreLicense)
+            [IO.Compression.ZipFile]::CreateFromDirectory($package, $archive, [IO.Compression.CompressionLevel]::Optimal, $true)
+            $archive
+        }
+        Move-Item -Force -LiteralPath (@($engine, $setup) + $archives) -Destination $destination
+        Write-Output "Windows release assets built in $destination"
     } elseif ($DesktopOnly) {
         Move-Item -Force -LiteralPath $desktop -Destination $destination
         Write-Output "Desktop and web backend built in $destination"
@@ -135,7 +186,12 @@ try {
     if ($desktopResource) { [IO.File]::Delete($desktopResource) }
     if ($setupResource) { [IO.File]::Delete($setupResource) }
     if ($stagingDirectory -and [IO.Directory]::Exists($stagingDirectory)) {
-        foreach ($file in $stagedFiles) { [IO.File]::Delete($file) }
+        foreach ($file in $stagedFiles) {
+            if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
+        }
+        foreach ($directory in $stagedDirectories) {
+            if ([IO.Directory]::Exists($directory)) { [IO.Directory]::Delete($directory) }
+        }
         [IO.Directory]::Delete($stagingDirectory)
     }
 }

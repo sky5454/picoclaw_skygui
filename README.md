@@ -16,7 +16,7 @@ The installer includes the desktop/web host and the agent executable. Download t
 
 The optional Weixin iLink Wasm driver supports QR binding, direct text messaging, and recovery after a gateway restart. See the [Extism channel plugin guide](docs/extism-channel-plugins.md#english).
 
-[Linux server deployment (binary or Docker Compose)](docs/linux-web-server.md).
+[Pure Web downloads for Windows and Linux, x64 and ARM64](docs/webgui-release.md) · [Linux server deployment and Docker Compose](docs/linux-web-server.md).
 
 ## Build from source
 
@@ -42,7 +42,7 @@ PicoClaw 为 Windows 桌面端和浏览器提供同一个工程工作台。两�
 
 可选用微信 iLink Wasm 驱动扫码绑定、私聊收发文本，并在网关重启后恢复。具体步骤见 [Extism 渠道插件指南](docs/extism-channel-plugins.md#中文)。
 
-[Linux 服务器部署（二进制与 Docker Compose）](docs/linux-web-server.md#简体中文)。
+[Windows 和 Linux 纯 Web 下载（x64 与 ARM64）](docs/webgui-release.md#简体中文) · [Linux 服务器与 Docker Compose 部署](docs/linux-web-server.md#简体中文)。
 
 ### 从源码构建
 

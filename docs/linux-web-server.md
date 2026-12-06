@@ -6,9 +6,9 @@ Run `picoclaw-web` on the server and open the workbench in a browser. The Web ho
 
 ### Binary deployment
 
-Download the Linux amd64 archive from the artifacts of a successful [Linux Web and Docker smoke run](https://github.com/sky5454/picoclaw_skygui/actions/workflows/linux-web-smoke.yml). If GitHub downloads a ZIP, unpack it to obtain the tarball. Alternatively, run `bash webgui/build.sh` in a Linux checkout with Go, Node 22 and Corepack. The archive is written to `webgui/build/`.
+Download the Linux amd64 or arm64 tarball matching your server from the [releases page](https://github.com/sky5454/picoclaw_skygui/releases). Alternatively, run `bash webgui/build.sh` in a Linux checkout with Go, Node 22 and Corepack. The archive for the host architecture is written to `webgui/build/`. [WebGUI release packages](webgui-release.md) lists the filenames and the pre-release verification workflow.
 
-From the directory containing the tarball, run these commands in Bash as the account that will own the service. Choose a private data directory on a volume with enough space.
+From the directory containing the tarball, run these commands in Bash as the account that will own the service. Substitute `arm64` for `amd64` when using the arm64 archive. Choose a private data directory on a volume with enough space.
 
 ```bash
 tar -xzf PicoClaw-WebGUI-linux-amd64.tar.gz
@@ -48,7 +48,7 @@ Native installers such as `.deb` can reuse the two executables and the same data
 
 ### 二进制部署
 
-从成功的 [Linux Web 与 Docker 验收记录](https://github.com/sky5454/picoclaw_skygui/actions/workflows/linux-web-smoke.yml) 下载 Linux amd64 构件。若下载得到 ZIP，先解压得到 tar.gz。也可以在装有 Go、Node 22 和 Corepack 的 Linux 源码目录执行 `bash webgui/build.sh`，压缩包会生成在 `webgui/build/`。
+从[发布页](https://github.com/sky5454/picoclaw_skygui/releases)下载与服务器架构匹配的 Linux amd64 或 arm64 tar.gz。使用 arm64 时，将上方命令的 `amd64` 替换为 `arm64`。也可以在装有 Go、Node 22 和 Corepack 的 Linux 源码目录执行 `bash webgui/build.sh`，本机架构的压缩包会生成在 `webgui/build/`。[发布包说明](webgui-release.md#简体中文)列出了文件名和验收入口。
 
 在 tar.gz 所在目录，用运行服务的普通账号执行上方 **Binary deployment** 的 Bash 命令。将 `-home` 设在空间充足的盘上。首次启动时从 `-password-file` 读取面板密码，要求单行、至少 8 个字符、UTF-8 编码最多 72 字节。默认监听 `127.0.0.1:18800`。在自己的电脑运行下列命令，随后打开 <http://127.0.0.1:18800/>，用刚才设置的密码登录。需要执行 Agent 任务时，再到面板里配置模型。
 

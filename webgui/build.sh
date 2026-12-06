@@ -39,11 +39,18 @@ common_flags="-s -w -X $config_package.BuildTime=$build_time -X $config_package.
 engine_flags="$common_flags -X $config_package.Version=$engine_version -X $config_package.GitCommit=$engine_revision"
 web_flags="$common_flags -X $config_package.Version=webgui-$gui_revision -X $config_package.GitCommit=$gui_revision"
 
-(
-    cd -- frontend
-    corepack pnpm install --frozen-lockfile
-    corepack pnpm run build
-)
+if [[ ${PICOCLAW_REUSE_FRONTEND:-} == 1 ]]; then
+    if [[ ! -f frontend/dist/index.html ]]; then
+        printf 'PICOCLAW_REUSE_FRONTEND=1 requires a built frontend/dist/index.html.\n' >&2
+        exit 1
+    fi
+else
+    (
+        cd -- frontend
+        corepack pnpm install --frozen-lockfile
+        corepack pnpm run build
+    )
+fi
 
 archive_base="PicoClaw-WebGUI-linux-$arch"
 staging=$(mktemp -d "$output_dir/.linux-$arch.XXXXXXXX")

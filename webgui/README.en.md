@@ -41,7 +41,7 @@ Set a dashboard password the first time you open the workbench. Closing the wind
 
 ### Package and install the Windows x64 release
 
-Run `.\webgui\build.ps1 -PackageRelease` from the repository root. `webgui/build/release` contains the standalone `picoclaw.exe` and the desktop/web self-extracting ZIP `PicoClaw-WebGUI-windows-amd64-setup.exe`.
+Run `.\webgui\build.ps1 -PackageRelease` from the repository root on Windows x64. `webgui/build/release` contains the standalone `picoclaw.exe`, `PicoClaw-WebGUI-windows-amd64-setup.exe` and both [pure Web archives for Windows](../docs/webgui-release.md).
 
 Double-click the setup file and choose or create an installation folder. Open `bin\picoclaw-desktop.exe` in the selected folder to start the workbench. It initializes `data` on the first launch. To upgrade, quit the desktop app from its tray and stop any PicoClaw programs running from that folder. Run the new setup file and select the existing installation folder. Setup replaces the two executables in `bin` together and preserves existing data, cache and other files.
 

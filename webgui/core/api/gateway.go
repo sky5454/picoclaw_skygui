@@ -25,7 +25,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/health"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
 	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
 )
 
@@ -301,7 +301,7 @@ func firstReadyFallbackModel(cfg *config.Config, defaultProvider string) (string
 }
 
 func lookupModelConfig(cfg *config.Config, modelName string) *config.ModelConfig {
-	modelCfg, err := providers.ResolveModelConfig(cfg, modelName)
+	modelCfg, err := modelconfig.ResolveModelConfig(cfg, modelName)
 	if err != nil {
 		return nil
 	}
@@ -480,7 +480,7 @@ func modelConfigsMatchingSignatureRef(
 		},
 		ModelList: modelList,
 	}
-	resolved, err := providers.ResolveModelConfig(cfg, raw)
+	resolved, err := modelconfig.ResolveModelConfig(cfg, raw)
 	if err != nil {
 		return nil
 	}
@@ -501,9 +501,9 @@ func modelConfigsMatchResolvedEntry(
 		return false
 	}
 	leftProvider, leftModel := modelConfigProviderAndID(left, defaultProvider)
-	rightProvider, rightModel := providers.ExtractProtocol(right)
+	rightProvider, rightModel := modelconfig.ExtractProtocol(right)
 	return left.ModelName == right.ModelName &&
-		providers.ModelKey(leftProvider, leftModel) == providers.ModelKey(rightProvider, rightModel) &&
+		modelconfig.ModelKey(leftProvider, leftModel) == modelconfig.ModelKey(rightProvider, rightModel) &&
 		left.APIBase == right.APIBase &&
 		left.APIKey() == right.APIKey() &&
 		left.Enabled == right.Enabled &&
@@ -516,9 +516,9 @@ func modelConfigProviderAndID(mc *config.ModelConfig, defaultProvider string) (s
 		return "", ""
 	}
 	if strings.TrimSpace(mc.Provider) != "" {
-		return providers.ExtractProtocol(mc)
+		return modelconfig.ExtractProtocol(mc)
 	}
-	return providers.SplitModelProviderAndID(mc.Model, defaultProvider)
+	return modelconfig.SplitModelProviderAndID(mc.Model, defaultProvider)
 }
 
 func computeChannelSignatures(channels config.ChannelsConfig) []string {

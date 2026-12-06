@@ -14,10 +14,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/fileutil"
 	"github.com/sipeed/picoclaw/pkg/memory"
-	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/messageutil"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/textutil"
 	"github.com/sipeed/picoclaw/pkg/usage"
@@ -37,15 +39,15 @@ func (h *Handler) registerSessionRoutes(mux *http.ServeMux) {
 
 // sessionFile mirrors the legacy on-disk session JSON structure (sessions/*.json).
 type sessionFile struct {
-	Key        string              `json:"key"`
-	Messages   []providers.Message `json:"messages"`
-	Summary    string              `json:"summary,omitempty"`
-	ForkedFrom string              `json:"forked_from,omitempty"`
-	ForkIndex  int                 `json:"fork_index,omitempty"`
-	ForkTitle  string              `json:"fork_title,omitempty"`
-	ForkDepth  int                 `json:"fork_depth,omitempty"`
-	Created    time.Time           `json:"created"`
-	Updated    time.Time           `json:"updated"`
+	Key        string                  `json:"key"`
+	Messages   []protocoltypes.Message `json:"messages"`
+	Summary    string                  `json:"summary,omitempty"`
+	ForkedFrom string                  `json:"forked_from,omitempty"`
+	ForkIndex  int                     `json:"fork_index,omitempty"`
+	ForkTitle  string                  `json:"fork_title,omitempty"`
+	ForkDepth  int                     `json:"fork_depth,omitempty"`
+	Created    time.Time               `json:"created"`
+	Updated    time.Time               `json:"updated"`
 
 	// hasMetadata reports whether the session has persisted metadata on disk.
 	// A session cleared with /clear keeps its metadata while its message
@@ -85,11 +87,11 @@ type sessionChatMessage struct {
 // come from the shared transport shape; the session API adds the cumulative
 // number of turns on top.
 type sessionUsage struct {
-	providers.TokenUsage
+	protocoltypes.TokenUsage
 	Turns int `json:"turns,omitempty"`
 }
 
-func sessionMessageUsage(usage *providers.UsageInfo) *sessionUsage {
+func sessionMessageUsage(usage *protocoltypes.UsageInfo) *sessionUsage {
 	tokens := usage.TokenUsage()
 	if tokens == nil {
 		return nil
@@ -119,7 +121,7 @@ type sessionContextUsage struct {
 // provider-reported prompt size persisted on the last assistant turn. Live Pico
 // messages carry this data, but without it the composer ring disappeared on
 // reload or when switching conversations.
-func latestSessionContextUsage(cfg *config.Config, messages []providers.Message) *sessionContextUsage {
+func latestSessionContextUsage(cfg *config.Config, messages []protocoltypes.Message) *sessionContextUsage {
 	if cfg == nil {
 		return nil
 	}
@@ -190,7 +192,7 @@ func sessionContextLimits(cfg *config.Config, modelCfg *config.ModelConfig) (con
 // usageSummaryFromMessages sums the provider-reported usage persisted on each
 // turn's terminal assistant message. It is the fallback for sessions whose
 // metadata predates the cumulative usage counters.
-func usageSummaryFromMessages(messages []providers.Message) usage.Summary {
+func usageSummaryFromMessages(messages []protocoltypes.Message) usage.Summary {
 	var summary usage.Summary
 	for _, msg := range messages {
 		if msg.Usage == nil {
@@ -302,14 +304,14 @@ func (h *Handler) readSessionMeta(path, sessionKey string) (memory.SessionMeta, 
 	return meta, nil
 }
 
-func (h *Handler) readSessionMessages(path string, skip int) ([]providers.Message, error) {
+func (h *Handler) readSessionMessages(path string, skip int) ([]protocoltypes.Message, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 
-	msgs := make([]providers.Message, 0)
+	msgs := make([]protocoltypes.Message, 0)
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), maxSessionJSONLLineSize)
 
@@ -325,7 +327,7 @@ func (h *Handler) readSessionMessages(path string, skip int) ([]providers.Messag
 			continue
 		}
 
-		var msg providers.Message
+		var msg protocoltypes.Message
 		if err := json.Unmarshal(line, &msg); err != nil {
 			continue
 		}
@@ -694,16 +696,16 @@ func sessionChatMessagePreview(msg sessionChatMessage) string {
 	return ""
 }
 
-func visibleSessionMessages(messages []providers.Message, toolFeedbackMaxArgsLength int) []sessionChatMessage {
+func visibleSessionMessages(messages []protocoltypes.Message, toolFeedbackMaxArgsLength int) []sessionChatMessage {
 	return sessionTranscriptMessages(messages, toolFeedbackMaxArgsLength, false)
 }
 
-func detailSessionMessages(messages []providers.Message, toolFeedbackMaxArgsLength int) []sessionChatMessage {
+func detailSessionMessages(messages []protocoltypes.Message, toolFeedbackMaxArgsLength int) []sessionChatMessage {
 	return sessionTranscriptMessages(messages, toolFeedbackMaxArgsLength, true)
 }
 
 func sessionTranscriptMessages(
-	messages []providers.Message,
+	messages []protocoltypes.Message,
 	toolFeedbackMaxArgsLength int,
 	includeThoughts bool,
 ) []sessionChatMessage {
@@ -823,7 +825,7 @@ func filterSessionChatMessages(messages []sessionChatMessage) []sessionChatMessa
 	return filtered
 }
 
-func sessionAttachments(msg providers.Message) []sessionChatAttachment {
+func sessionAttachments(msg protocoltypes.Message) []sessionChatAttachment {
 	if len(msg.Attachments) == 0 {
 		return nil
 	}
@@ -852,7 +854,7 @@ func sessionAttachments(msg providers.Message) []sessionChatAttachment {
 	return attachments
 }
 
-func sessionAttachmentURL(attachment providers.Attachment) (string, bool) {
+func sessionAttachmentURL(attachment protocoltypes.Attachment) (string, bool) {
 	if rawURL := strings.TrimSpace(attachment.URL); rawURL != "" {
 		return rawURL, true
 	}
@@ -870,7 +872,7 @@ func sessionAttachmentURL(attachment providers.Attachment) (string, bool) {
 	return ref, true
 }
 
-func sessionAttachmentType(attachment providers.Attachment) string {
+func sessionAttachmentType(attachment protocoltypes.Attachment) string {
 	contentType := strings.ToLower(strings.TrimSpace(attachment.ContentType))
 	filename := strings.ToLower(strings.TrimSpace(attachment.Filename))
 	rawRef := strings.ToLower(strings.TrimSpace(attachment.Ref))
@@ -899,11 +901,11 @@ func sessionAttachmentType(attachment providers.Attachment) string {
 	}
 }
 
-func assistantMessageInternalOnly(msg providers.Message) bool {
+func assistantMessageInternalOnly(msg protocoltypes.Message) bool {
 	return strings.TrimSpace(msg.Content) == handledToolResponseSummaryText
 }
 
-func assistantThoughtMessage(msg providers.Message) (sessionChatMessage, bool) {
+func assistantThoughtMessage(msg protocoltypes.Message) (sessionChatMessage, bool) {
 	reasoning := strings.TrimSpace(msg.ReasoningContent)
 	if reasoning == "" {
 		return sessionChatMessage{}, false
@@ -921,7 +923,7 @@ func assistantThoughtMessage(msg providers.Message) (sessionChatMessage, bool) {
 }
 
 func assistantToolCallsMessage(
-	toolCalls []providers.ToolCall,
+	toolCalls []protocoltypes.ToolCall,
 	modelName string,
 	toolFeedbackMaxArgsLength int,
 	createdAt *time.Time,
@@ -948,14 +950,14 @@ func assistantToolCallsMessage(
 }
 
 func visibleAssistantToolArgsPreview(
-	tc providers.ToolCall,
+	tc protocoltypes.ToolCall,
 	toolFeedbackMaxArgsLength int,
 ) string {
 	return utils.VisibleToolCallArgumentsPreview(tc, toolFeedbackMaxArgsLength)
 }
 
 func visibleAssistantToolMessages(
-	toolCalls []providers.ToolCall,
+	toolCalls []protocoltypes.ToolCall,
 	modelName string,
 	createdAt *time.Time,
 ) []sessionChatMessage {
@@ -999,7 +1001,7 @@ func parseMessageToolContent(argsJSON string) (string, bool) {
 }
 
 // sessionsDir resolves the path to the gateway's session storage directory.
-// It reads the workspace from config, falling back to ~/.picoclaw/workspace.
+// It reads the workspace from config, falling back to the PicoClaw data home.
 func (h *Handler) sessionsDir() (string, error) {
 	cfg, err := config.LoadConfig(h.configPath)
 	if err != nil {
@@ -1030,21 +1032,9 @@ func (h *Handler) sessionRuntimeSettingsWithConfig() (string, int, *config.Confi
 
 func resolveSessionsDir(workspace string) string {
 	if workspace == "" {
-		home, _ := os.UserHomeDir()
-		workspace = filepath.Join(home, ".picoclaw", "workspace")
+		workspace = filepath.Join(config.GetHome(), pkg.WorkspaceName)
 	}
-
-	// Expand ~ prefix
-	if len(workspace) > 0 && workspace[0] == '~' {
-		home, _ := os.UserHomeDir()
-		if len(workspace) > 1 && workspace[1] == '/' {
-			workspace = home + workspace[1:]
-		} else {
-			workspace = home
-		}
-	}
-
-	return filepath.Join(workspace, "sessions")
+	return filepath.Join(fileutil.ExpandHome(workspace), "sessions")
 }
 
 // handleListSessions returns a list of Pico session summaries.
@@ -1295,7 +1285,7 @@ func (h *Handler) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	cut := -1
 	visibleCount := 0
 	for i, msg := range parent.Messages {
-		visibleCount += len(detailSessionMessages([]providers.Message{msg}, toolFeedbackMaxArgsLength))
+		visibleCount += len(detailSessionMessages([]protocoltypes.Message{msg}, toolFeedbackMaxArgsLength))
 		if visibleCount > messageIndex {
 			cut = i
 			break

@@ -10,7 +10,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/gatewayipc"
-	picomcp "github.com/sipeed/picoclaw/pkg/mcp"
+	mcpdashboard "github.com/sipeed/picoclaw/pkg/mcp/dashboard"
 )
 
 const gatewayMCPStatusPath = "/internal/mcp/status"
@@ -25,11 +25,11 @@ func (h *Handler) handleGetMCPStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("Failed to load config: %v", err), http.StatusInternalServerError)
 		return
 	}
-	response := staticMCPDashboardResponse(cfg)
+	response := mcpdashboard.BuildConfiguredResponse(cfg)
 	if upstream, ok := h.fetchGatewayMCPStatus(r, cfg); ok {
 		response = reconcileMCPDashboardResponse(upstream, cfg)
 	}
-	picomcp.SanitizeDashboardResponseWithServers(&response, cfg.Tools.MCP.Servers)
+	mcpdashboard.SanitizeDashboardResponseWithServers(&response, cfg.Tools.MCP.Servers)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
 }
@@ -38,11 +38,11 @@ func (h *Handler) handleGetMCPStatus(w http.ResponseWriter, r *http.Request) {
 // onto a potentially stale gateway snapshot. The gateway only adopts MCP
 // changes after a reload, so using its server list directly would make a
 // removed or disabled server reappear in the WebUI until then.
-func reconcileMCPDashboardResponse(upstream picomcp.DashboardResponse, cfg *config.Config) picomcp.DashboardResponse {
-	configured := staticMCPDashboardResponse(cfg)
+func reconcileMCPDashboardResponse(upstream mcpdashboard.DashboardResponse, cfg *config.Config) mcpdashboard.DashboardResponse {
+	configured := mcpdashboard.BuildConfiguredResponse(cfg)
 	configured.RuntimeAvailable = upstream.RuntimeAvailable
 
-	liveServers := make(map[string]picomcp.DashboardServer, len(upstream.Servers))
+	liveServers := make(map[string]mcpdashboard.DashboardServer, len(upstream.Servers))
 	for _, server := range upstream.Servers {
 		liveServers[server.Name] = server
 	}
@@ -65,59 +65,35 @@ func reconcileMCPDashboardResponse(upstream picomcp.DashboardResponse, cfg *conf
 func (h *Handler) fetchGatewayMCPStatus(
 	ctxRequest *http.Request,
 	cfg *config.Config,
-) (picomcp.DashboardResponse, bool) {
+) (mcpdashboard.DashboardResponse, bool) {
 	pidData := h.gatewayPidForProxy(ctxRequest.Context())
 	if pidData == nil || pidData.Token == "" {
-		return picomcp.DashboardResponse{}, false
+		return mcpdashboard.DashboardResponse{}, false
 	}
 	req, err := http.NewRequestWithContext(ctxRequest.Context(), http.MethodGet, gatewayipc.BaseURL+gatewayMCPStatusPath, nil)
 	if err != nil {
-		return picomcp.DashboardResponse{}, false
+		return mcpdashboard.DashboardResponse{}, false
 	}
 	req.Header.Set("Authorization", "Bearer "+pidData.Token)
 	resp, err := h.doGatewayRequest(req, 3*time.Second)
 	if err != nil {
-		return picomcp.DashboardResponse{}, false
+		return mcpdashboard.DashboardResponse{}, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8<<10))
-		return picomcp.DashboardResponse{}, false
+		return mcpdashboard.DashboardResponse{}, false
 	}
-	var result picomcp.DashboardResponse
+	var result mcpdashboard.DashboardResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&result); err != nil {
-		return picomcp.DashboardResponse{}, false
+		return mcpdashboard.DashboardResponse{}, false
 	}
 	if cfg != nil {
-		picomcp.SanitizeDashboardResponseWithServers(&result, cfg.Tools.MCP.Servers)
+		mcpdashboard.SanitizeDashboardResponseWithServers(&result, cfg.Tools.MCP.Servers)
 	} else {
-		picomcp.SanitizeDashboardResponse(&result)
+		mcpdashboard.SanitizeDashboardResponse(&result)
 	}
 	return result, true
-}
-
-func staticMCPDashboardResponse(cfg *config.Config) picomcp.DashboardResponse {
-	if cfg == nil {
-		return picomcp.DashboardResponse{Servers: []picomcp.DashboardServer{}}
-	}
-	statuses := make(map[string]picomcp.ServerStatus, len(cfg.Tools.MCP.Servers))
-	for name, serverCfg := range cfg.Tools.MCP.Servers {
-		state := picomcp.ConnectionDisconnected
-		if !cfg.Tools.MCP.Enabled || !serverCfg.Enabled {
-			state = picomcp.ConnectionDisabled
-		}
-		statuses[name] = picomcp.ServerStatus{
-			Name:   name,
-			Config: serverCfg,
-			State:  state,
-		}
-	}
-	return picomcp.BuildDashboardResponse(
-		cfg.Tools.MCP.Enabled,
-		cfg.Tools.MCP.Discovery.Enabled,
-		false,
-		statuses,
-	)
 }
 
 func redactMCPConfigForWeb(cfg *config.Config) *config.Config {
@@ -129,7 +105,7 @@ func redactMCPConfigForWeb(cfg *config.Config) *config.Config {
 	clone.Tools.MCP = cfg.Tools.MCP
 	clone.Tools.MCP.Servers = make(map[string]config.MCPServerConfig, len(cfg.Tools.MCP.Servers))
 	for name, serverCfg := range cfg.Tools.MCP.Servers {
-		clone.Tools.MCP.Servers[name] = picomcp.RedactServerConfig(serverCfg)
+		clone.Tools.MCP.Servers[name] = mcpdashboard.RedactServerConfig(serverCfg)
 	}
 	return &clone
 }
@@ -144,7 +120,7 @@ func preserveMCPConfigRedactions(incoming, existing *config.Config) {
 			stored, ok = matchingRedactedMCPServer(serverCfg, existing.Tools.MCP.Servers)
 		}
 		if ok {
-			incoming.Tools.MCP.Servers[name] = picomcp.RestoreServerConfigRedactions(serverCfg, stored)
+			incoming.Tools.MCP.Servers[name] = mcpdashboard.RestoreServerConfigRedactions(serverCfg, stored)
 		}
 	}
 }
@@ -156,7 +132,7 @@ func matchingRedactedMCPServer(
 	var match config.MCPServerConfig
 	found := false
 	for _, candidate := range servers {
-		if !reflect.DeepEqual(incoming, picomcp.RedactServerConfig(candidate)) {
+		if !reflect.DeepEqual(incoming, mcpdashboard.RedactServerConfig(candidate)) {
 			continue
 		}
 		if found {

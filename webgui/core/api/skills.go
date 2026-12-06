@@ -18,7 +18,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/fileutil"
-	"github.com/sipeed/picoclaw/pkg/plugins"
+	"github.com/sipeed/picoclaw/pkg/plugins/packageinfo"
 	"github.com/sipeed/picoclaw/pkg/skills"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
@@ -583,7 +583,7 @@ func buildSkillSupportItems(cfg *config.Config) ([]skillSupportItem, error) {
 	// Plugin skills live in plugin packages outside the workspace skill roots,
 	// so the filesystem loader above never sees them. Discover them statically
 	// from the enabled plugin entries instead of requiring a running gateway.
-	packages, _ := plugins.PublishedSkills(cfg.Plugins, cfg.WorkspacePath())
+	packages, _ := packageinfo.PublishedSkills(cfg.Plugins, cfg.WorkspacePath())
 	for _, pkg := range packages {
 		for _, skill := range pkg.Skills {
 			items = append(items, skillSupportItem{
@@ -614,7 +614,7 @@ func loadSkillContentForItem(cfg *config.Config, item skillSupportItem) (string,
 	if item.PluginID == "" {
 		return loadSkillContent(item.Path)
 	}
-	packages, _ := plugins.PublishedSkills(cfg.Plugins, cfg.WorkspacePath())
+	packages, _ := packageinfo.PublishedSkills(cfg.Plugins, cfg.WorkspacePath())
 	for _, pkg := range packages {
 		if pkg.ID != item.PluginID {
 			continue

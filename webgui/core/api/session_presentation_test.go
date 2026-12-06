@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/memory"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 func TestSessionPresentationPersistsAndRestoresHistory(t *testing.T) {
@@ -19,7 +19,7 @@ func TestSessionPresentationPersistsAndRestoresHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"older", "newer"} {
-		for _, message := range []providers.Message{
+		for _, message := range []protocoltypes.Message{
 			{Role: "user", Content: "Queue question"},
 			{Role: "assistant", Content: "Queue answer"},
 			{Role: "user", Content: "Pending follow-up"},

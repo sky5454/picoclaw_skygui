@@ -17,8 +17,8 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/memory"
-	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/messageutil"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/routing"
 	"github.com/sipeed/picoclaw/pkg/session"
 )
@@ -310,7 +310,7 @@ func readChannelConversation(entry channelConversationFile, before int) ([]chann
 	}
 	defer root.Close()
 	var messages []channelMessage
-	appendMessage := func(line int, msg providers.Message) {
+	appendMessage := func(line int, msg protocoltypes.Message) {
 		if msg.Role != "user" && msg.Role != "assistant" || messageutil.IsTransientAssistantThoughtMessage(msg) ||
 			(msg.Role == "assistant" && (len(msg.ToolCalls) != 0 || assistantMessageInternalOnly(msg))) {
 			return
@@ -337,7 +337,7 @@ func readChannelConversation(entry channelConversationFile, before int) ([]chann
 			if line <= entry.skip {
 				continue
 			}
-			var msg providers.Message
+			var msg protocoltypes.Message
 			if json.Unmarshal(scanner.Bytes(), &msg) == nil {
 				appendMessage(line, msg)
 			}

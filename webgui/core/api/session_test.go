@@ -10,12 +10,36 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sipeed/picoclaw/pkg"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/memory"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
+
+func TestResolveSessionsDirUsesDataHomeAndHomeExpansion(t *testing.T) {
+	appHome := t.TempDir()
+	userHome := t.TempDir()
+	t.Setenv(config.EnvHome, appHome)
+	t.Setenv("HOME", userHome)
+	t.Setenv("USERPROFILE", userHome)
+
+	for _, tc := range []struct {
+		workspace string
+		want      string
+	}{
+		{"", filepath.Join(appHome, pkg.WorkspaceName, "sessions")},
+		{"~", filepath.Join(userHome, "sessions")},
+		{"~/custom", filepath.Join(userHome, "custom", "sessions")},
+		{`~\custom`, filepath.Join(userHome, "custom", "sessions")},
+		{filepath.Join(appHome, "explicit"), filepath.Join(appHome, "explicit", "sessions")},
+	} {
+		if got := resolveSessionsDir(tc.workspace); got != tc.want {
+			t.Errorf("resolveSessionsDir(%q) = %q, want %q", tc.workspace, got, tc.want)
+		}
+	}
+}
 
 func sessionsTestDir(t *testing.T, configPath string) string {
 	t.Helper()
@@ -53,19 +77,19 @@ func assertVisibleToolCallMessage(
 
 func TestSessionTranscriptMessagesIncludesToolInputsAndOutputs(t *testing.T) {
 	argsJSON := `{"command":"pnpm test","extra":"abcdefghijklmnopqrstuvwxyz"}`
-	transcript := sessionTranscriptMessages([]providers.Message{
+	transcript := sessionTranscriptMessages([]protocoltypes.Message{
 		{
 			Role: "assistant",
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:       "call_exec",
 					Type:     "function",
-					Function: &providers.FunctionCall{Name: "exec", Arguments: argsJSON},
+					Function: &protocoltypes.FunctionCall{Name: "exec", Arguments: argsJSON},
 				},
 				{
 					ID:   "call_read",
 					Type: "function",
-					Function: &providers.FunctionCall{
+					Function: &protocoltypes.FunctionCall{
 						Name:      "read_file",
 						Arguments: `{"path":"README.md"}`,
 					},
@@ -76,11 +100,11 @@ func TestSessionTranscriptMessagesIncludesToolInputsAndOutputs(t *testing.T) {
 		{Role: "tool", ToolCallID: "call_exec", Content: "test result"},
 		{
 			Role: "assistant",
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:       "call_exec",
 					Type:     "function",
-					Function: &providers.FunctionCall{Name: "exec", Arguments: `{"command":"pnpm build"}`},
+					Function: &protocoltypes.FunctionCall{Name: "exec", Arguments: `{"command":"pnpm build"}`},
 				},
 			},
 		},
@@ -109,10 +133,10 @@ func TestSessionTranscriptMessagesIncludesToolInputsAndOutputs(t *testing.T) {
 }
 
 func TestSessionTranscriptMessagesPreservesUsage(t *testing.T) {
-	transcript := sessionTranscriptMessages([]providers.Message{{
+	transcript := sessionTranscriptMessages([]protocoltypes.Message{{
 		Role:    "assistant",
 		Content: "answer",
-		Usage: &providers.UsageInfo{
+		Usage: &protocoltypes.UsageInfo{
 			PromptTokens:        1234,
 			CompletionTokens:    567,
 			TotalTokens:         1801,
@@ -136,7 +160,7 @@ func TestSessionTranscriptMessagesPreservesUsage(t *testing.T) {
 		t.Fatal("Usage = nil, want session usage")
 	}
 	want := sessionUsage{
-		TokenUsage: providers.TokenUsage{
+		TokenUsage: protocoltypes.TokenUsage{
 			InputTokens:         1234,
 			OutputTokens:        567,
 			TotalTokens:         1801,
@@ -157,10 +181,10 @@ func TestSessionTranscriptMessagesPreservesUsage(t *testing.T) {
 }
 
 func TestSessionTranscriptMessagesOmitsZeroUsage(t *testing.T) {
-	transcript := sessionTranscriptMessages([]providers.Message{{
+	transcript := sessionTranscriptMessages([]protocoltypes.Message{{
 		Role:    "assistant",
 		Content: "answer",
-		Usage:   &providers.UsageInfo{},
+		Usage:   &protocoltypes.UsageInfo{},
 	}}, 0, false)
 
 	if len(transcript) != 1 {
@@ -182,19 +206,19 @@ func TestHandleListSessions_JSONLStorage(t *testing.T) {
 	}
 
 	sessionKey := legacyPicoSessionPrefix + "history-jsonl"
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role:    "user",
 		Content: "Explain why the history API is empty after migration.",
 	}); err != nil {
 		t.Fatalf("AddFullMessage(user) error = %v", err)
 	}
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role:    "assistant",
 		Content: "Because the API still reads only legacy JSON session files.",
 	}); err != nil {
 		t.Fatalf("AddFullMessage(assistant) error = %v", err)
 	}
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role:    "tool",
 		Content: "ignored",
 	}); err != nil {
@@ -310,7 +334,7 @@ func TestHandleListSessions_TitleUsesFirstUserMessage(t *testing.T) {
 	}
 
 	sessionKey := legacyPicoSessionPrefix + "summary-title"
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role:    "user",
 		Content: "fallback preview",
 	}); err != nil {
@@ -363,7 +387,7 @@ func TestHandleGetSession_JSONLStorage(t *testing.T) {
 	}
 
 	sessionKey := legacyPicoSessionPrefix + "detail-jsonl"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "first"},
 		{Role: "assistant", Content: "second"},
 		{Role: "tool", Content: "ignored"},
@@ -437,13 +461,13 @@ func TestHandleGetSession_IncludesPersistedContextUsage(t *testing.T) {
 	}
 
 	sessionKey := legacyPicoSessionPrefix + "context-jsonl"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "question"},
 		{
 			Role:      "assistant",
 			Content:   "answer",
 			ModelName: "custom-default",
-			Usage: &providers.UsageInfo{
+			Usage: &protocoltypes.UsageInfo{
 				PromptTokens:  20_000,
 				ContextTokens: 20_000,
 			},
@@ -497,13 +521,13 @@ func TestHandleGetSessionUsage_JSONLStorage(t *testing.T) {
 	}
 
 	sessionKey := legacyPicoSessionPrefix + "usage-jsonl"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "question"},
 		{
 			Role:      "assistant",
 			Content:   "first answer",
 			ModelName: "test-model",
-			Usage: &providers.UsageInfo{
+			Usage: &protocoltypes.UsageInfo{
 				PromptTokens:     120_000,
 				CompletionTokens: 19_800,
 				TotalTokens:      139_800,
@@ -516,7 +540,7 @@ func TestHandleGetSessionUsage_JSONLStorage(t *testing.T) {
 			Role:      "assistant",
 			Content:   "second answer",
 			ModelName: "test-model",
-			Usage: &providers.UsageInfo{
+			Usage: &protocoltypes.UsageInfo{
 				PromptTokens:     400,
 				CompletionTokens: 200,
 				TotalTokens:      600,
@@ -576,12 +600,12 @@ func TestHandleGetSession_HidesHandledToolAttachmentsBackedByMediaRefs(t *testin
 	}
 
 	sessionKey := legacyPicoSessionPrefix + "attachment-history"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "send me the report"},
 		{
 			Role:    "assistant",
 			Content: handledToolResponseSummaryText,
-			Attachments: []providers.Attachment{{
+			Attachments: []protocoltypes.Attachment{{
 				Type:        "file",
 				Ref:         "media://attachment-1",
 				Filename:    "report.txt",
@@ -632,12 +656,12 @@ func TestHandleGetSession_ExposesHandledToolAttachmentsWithDurableURL(t *testing
 	}
 
 	sessionKey := legacyPicoSessionPrefix + "attachment-history-durable"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "send me the report"},
 		{
 			Role:    "assistant",
 			Content: handledToolResponseSummaryText,
-			Attachments: []providers.Attachment{{
+			Attachments: []protocoltypes.Attachment{{
 				Type:        "file",
 				URL:         "https://example.com/report.txt",
 				Filename:    "report.txt",
@@ -706,7 +730,7 @@ func TestHandleSessions_JSONLScopeDiscovery(t *testing.T) {
 	}
 
 	sessionKey := "sk_v1_scope_discovery"
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role:    "user",
 		Content: "scope discovered session",
 	}); err != nil {
@@ -797,7 +821,7 @@ func TestHandleSessions_CronRunListedSeparatelyFromPicoChat(t *testing.T) {
 		"agent:cron-job1-run1": "cron prompt",
 		"sk_v1_real_chat":      "real conversation",
 	} {
-		if err := store.AddFullMessage(nil, key, providers.Message{Role: "user", Content: content}); err != nil {
+		if err := store.AddFullMessage(nil, key, protocoltypes.Message{Role: "user", Content: content}); err != nil {
 			t.Fatalf("AddFullMessage(%s) error = %v", key, err)
 		}
 		if err := store.UpsertSessionMeta(nil, key, scopeData, nil); err != nil {
@@ -863,7 +887,7 @@ func TestHandleGetSession_SkipsTransientThoughtMessages(t *testing.T) {
 	}
 
 	sessionKey := picoSessionPrefix + "detail-transient-thought"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "hello"},
 		{Role: "assistant", ReasoningContent: "internal chain of thought"},
 		{Role: "assistant", Content: "final visible answer"},
@@ -913,7 +937,7 @@ func TestHandleGetSession_ReconstructsThoughtFromAssistantReasoningContent(t *te
 	}
 
 	sessionKey := picoSessionPrefix + "detail-reasoning-content"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "hello"},
 		{Role: "assistant", Content: "final visible answer", ModelName: "gpt-5.4", ReasoningContent: "internal chain of thought"},
 	} {
@@ -970,17 +994,17 @@ func TestHandleGetSession_ReconstructsRefreshMatrixForThoughtAndToolSummary(t *t
 	}
 
 	sessionKey := picoSessionPrefix + "detail-refresh-matrix"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "turn1"},
 		{Role: "assistant", Content: "plain visible", ReasoningContent: "plain thought"},
 		{Role: "user", Content: "turn2"},
 		{
 			Role:             "assistant",
 			ReasoningContent: "tool thought",
-			ToolCalls: []providers.ToolCall{{
+			ToolCalls: []protocoltypes.ToolCall{{
 				ID:   "call_read_file",
 				Type: "function",
-				Function: &providers.FunctionCall{
+				Function: &protocoltypes.FunctionCall{
 					Name:      "read_file",
 					Arguments: `{"path":"README.md"}`,
 				},
@@ -991,10 +1015,10 @@ func TestHandleGetSession_ReconstructsRefreshMatrixForThoughtAndToolSummary(t *t
 		{
 			Role:    "assistant",
 			Content: "tool visible only",
-			ToolCalls: []providers.ToolCall{{
+			ToolCalls: []protocoltypes.ToolCall{{
 				ID:   "call_list_dir",
 				Type: "function",
-				Function: &providers.FunctionCall{
+				Function: &protocoltypes.FunctionCall{
 					Name:      "list_dir",
 					Arguments: `{"path":"."}`,
 				},
@@ -1006,10 +1030,10 @@ func TestHandleGetSession_ReconstructsRefreshMatrixForThoughtAndToolSummary(t *t
 			Role:             "assistant",
 			Content:          "tool visible and thought",
 			ReasoningContent: "tool mixed thought",
-			ToolCalls: []providers.ToolCall{{
+			ToolCalls: []protocoltypes.ToolCall{{
 				ID:   "call_exec",
 				Type: "function",
-				Function: &providers.FunctionCall{
+				Function: &protocoltypes.FunctionCall{
 					Name:      "exec",
 					Arguments: `{"command":"pwd"}`,
 				},
@@ -1079,17 +1103,17 @@ func TestHandleGetSession_ReconstructsVisibleMessageToolOutputWithoutDuplicateSu
 	}
 
 	sessionKey := picoSessionPrefix + "detail-message-tool"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "test"},
 		{
 			Role:      "assistant",
 			Content:   "",
 			ModelName: "gpt-5.4-mini",
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:   "call_1",
 					Type: "function",
-					Function: &providers.FunctionCall{
+					Function: &protocoltypes.FunctionCall{
 						Name:      "message",
 						Arguments: `{"content":"visible tool output"}`,
 					},
@@ -1151,15 +1175,15 @@ func TestHandleGetSession_PreservesFinalAssistantReplyAfterMessageToolOutput(t *
 	}
 
 	sessionKey := picoSessionPrefix + "detail-message-tool-final-reply"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "test"},
 		{
 			Role: "assistant",
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:   "call_1",
 					Type: "function",
-					Function: &providers.FunctionCall{
+					Function: &protocoltypes.FunctionCall{
 						Name:      "message",
 						Arguments: `{"content":"visible tool output"}`,
 					},
@@ -1218,15 +1242,15 @@ func TestHandleListSessions_MessageCountUsesVisibleTranscript(t *testing.T) {
 	}
 
 	sessionKey := picoSessionPrefix + "list-visible-count"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "test"},
 		{
 			Role: "assistant",
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:   "call_1",
 					Type: "function",
-					Function: &providers.FunctionCall{
+					Function: &protocoltypes.FunctionCall{
 						Name:      "message",
 						Arguments: `{"content":"visible tool output"}`,
 					},
@@ -1276,20 +1300,20 @@ func TestHandleListSessions_DeduplicatesAssistantToolCallContentFromVisibleTrans
 	}
 
 	sessionKey := picoSessionPrefix + "list-deduped-tool-content"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "check file"},
 		{
 			Role:    "assistant",
 			Content: "Read the file before replying.",
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:   "call_1",
 					Type: "function",
-					Function: &providers.FunctionCall{
+					Function: &protocoltypes.FunctionCall{
 						Name:      "read_file",
 						Arguments: `{"path":"README.md"}`,
 					},
-					ExtraContent: &providers.ExtraContent{
+					ExtraContent: &protocoltypes.ExtraContent{
 						ToolFeedbackExplanation: "Read the file before replying.",
 					},
 				},
@@ -1337,20 +1361,20 @@ func TestHandleGetSession_DoesNotDuplicateAssistantToolCallContent(t *testing.T)
 	}
 
 	sessionKey := picoSessionPrefix + "detail-tool-summary-and-content"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "check file"},
 		{
 			Role:    "assistant",
 			Content: "Read the file before replying.",
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:   "call_1",
 					Type: "function",
-					Function: &providers.FunctionCall{
+					Function: &protocoltypes.FunctionCall{
 						Name:      "read_file",
 						Arguments: `{"path":"README.md","start_line":1,"end_line":10}`,
 					},
-					ExtraContent: &providers.ExtraContent{
+					ExtraContent: &protocoltypes.ExtraContent{
 						ToolFeedbackExplanation: "Read the file before replying.",
 					},
 				},
@@ -1405,20 +1429,20 @@ func TestHandleGetSession_PreservesDistinctAssistantToolCallContent(t *testing.T
 	}
 
 	sessionKey := picoSessionPrefix + "detail-tool-summary-distinct-content"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "check file"},
 		{
 			Role:    "assistant",
 			Content: "I will summarize the findings after reading the file.",
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:   "call_1",
 					Type: "function",
-					Function: &providers.FunctionCall{
+					Function: &protocoltypes.FunctionCall{
 						Name:      "read_file",
 						Arguments: `{"path":"README.md","start_line":1,"end_line":10}`,
 					},
-					ExtraContent: &providers.ExtraContent{
+					ExtraContent: &protocoltypes.ExtraContent{
 						ToolFeedbackExplanation: "Read the file before replying.",
 					},
 				},
@@ -1469,21 +1493,21 @@ func TestHandleGetSession_PreservesMediaWhenAssistantToolCallContentDuplicatesSu
 	}
 
 	sessionKey := picoSessionPrefix + "detail-tool-summary-duplicate-content-with-media"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "check screenshot"},
 		{
 			Role:    "assistant",
 			Content: "Reviewing the generated screenshot.",
 			Media:   []string{"data:image/png;base64,abc123"},
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:   "call_1",
 					Type: "function",
-					Function: &providers.FunctionCall{
+					Function: &protocoltypes.FunctionCall{
 						Name:      "view_image",
 						Arguments: `{"path":"artifact.png"}`,
 					},
-					ExtraContent: &providers.ExtraContent{
+					ExtraContent: &protocoltypes.ExtraContent{
 						ToolFeedbackExplanation: "Reviewing the generated screenshot.",
 					},
 				},
@@ -1539,26 +1563,26 @@ func TestHandleGetSession_PreservesAttachmentsWhenAssistantToolCallContentDuplic
 	}
 
 	sessionKey := picoSessionPrefix + "detail-tool-summary-duplicate-content-with-attachments"
-	for _, msg := range []providers.Message{
+	for _, msg := range []protocoltypes.Message{
 		{Role: "user", Content: "check report"},
 		{
 			Role:    "assistant",
 			Content: "Reviewing the generated report.",
-			Attachments: []providers.Attachment{{
+			Attachments: []protocoltypes.Attachment{{
 				Type:        "file",
 				URL:         "https://example.com/report.txt",
 				Filename:    "report.txt",
 				ContentType: "text/plain",
 			}},
-			ToolCalls: []providers.ToolCall{
+			ToolCalls: []protocoltypes.ToolCall{
 				{
 					ID:   "call_1",
 					Type: "function",
-					Function: &providers.FunctionCall{
+					Function: &protocoltypes.FunctionCall{
 						Name:      "read_file",
 						Arguments: `{"path":"report.txt"}`,
 					},
-					ExtraContent: &providers.ExtraContent{
+					ExtraContent: &protocoltypes.ExtraContent{
 						ToolFeedbackExplanation: "Reviewing the generated report.",
 					},
 				},
@@ -1633,20 +1657,20 @@ func TestHandleGetSession_UsesConfiguredToolFeedbackMaxArgsLength(t *testing.T) 
 	argsJSON := `{"path":"README.md","start_line":1,"end_line":10,"extra":"abcdefghijklmnopqrstuvwxyz"}`
 	explanation := "Read README.md first to confirm the current project structure before editing the config example."
 	sessionKey := picoSessionPrefix + "detail-tool-summary-max-args"
-	err = store.AddFullMessage(nil, sessionKey, providers.Message{Role: "user", Content: "check file"})
+	err = store.AddFullMessage(nil, sessionKey, protocoltypes.Message{Role: "user", Content: "check file"})
 	if err != nil {
 		t.Fatalf("AddFullMessage(user) error = %v", err)
 	}
-	err = store.AddFullMessage(nil, sessionKey, providers.Message{
+	err = store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role: "assistant",
-		ToolCalls: []providers.ToolCall{{
+		ToolCalls: []protocoltypes.ToolCall{{
 			ID:   "call_1",
 			Type: "function",
-			Function: &providers.FunctionCall{
+			Function: &protocoltypes.FunctionCall{
 				Name:      "read_file",
 				Arguments: argsJSON,
 			},
-			ExtraContent: &providers.ExtraContent{
+			ExtraContent: &protocoltypes.ExtraContent{
 				ToolFeedbackExplanation: explanation,
 			},
 		}},
@@ -1678,8 +1702,8 @@ func TestHandleGetSession_UsesConfiguredToolFeedbackMaxArgsLength(t *testing.T) 
 		t.Fatalf("len(resp.Messages) = %d, want at least 2", len(resp.Messages))
 	}
 
-	wantArgsPreview := visibleAssistantToolArgsPreview(providers.ToolCall{
-		Function: &providers.FunctionCall{Arguments: argsJSON},
+	wantArgsPreview := visibleAssistantToolArgsPreview(protocoltypes.ToolCall{
+		Function: &protocoltypes.FunctionCall{Arguments: argsJSON},
 	}, 20)
 	toolCall := assertVisibleToolCallMessage(t, resp.Messages[1], "read_file")
 	if toolCall.ExtraContent == nil || toolCall.ExtraContent.ToolFeedbackExplanation != explanation {
@@ -1715,16 +1739,16 @@ func TestHandleGetSession_FallsBackToLegacyToolArgumentsWhenExplanationMissing(t
 	if err := store.AddFullMessage(
 		nil,
 		sessionKey,
-		providers.Message{Role: "user", Content: "check file"},
+		protocoltypes.Message{Role: "user", Content: "check file"},
 	); err != nil {
 		t.Fatalf("AddFullMessage(user) error = %v", err)
 	}
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role: "assistant",
-		ToolCalls: []providers.ToolCall{{
+		ToolCalls: []protocoltypes.ToolCall{{
 			ID:   "call_1",
 			Type: "function",
-			Function: &providers.FunctionCall{
+			Function: &protocoltypes.FunctionCall{
 				Name:      "read_file",
 				Arguments: argsJSON,
 			},
@@ -1755,8 +1779,8 @@ func TestHandleGetSession_FallsBackToLegacyToolArgumentsWhenExplanationMissing(t
 		t.Fatalf("len(resp.Messages) = %d, want at least 2", len(resp.Messages))
 	}
 
-	wantPreview := visibleAssistantToolArgsPreview(providers.ToolCall{
-		Function: &providers.FunctionCall{Arguments: argsJSON},
+	wantPreview := visibleAssistantToolArgsPreview(protocoltypes.ToolCall{
+		Function: &protocoltypes.FunctionCall{Arguments: argsJSON},
 	}, 20)
 	toolCall := assertVisibleToolCallMessage(t, resp.Messages[1], "read_file")
 	if toolCall.Function == nil || toolCall.Function.Arguments != wantPreview {
@@ -1775,7 +1799,7 @@ func TestHandleGetSession_IncludesMediaOnlyMessages(t *testing.T) {
 	}
 
 	sessionKey := picoSessionPrefix + "detail-media-only"
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role:  "user",
 		Media: []string{"data:image/png;base64,abc123"},
 	}); err != nil {
@@ -1824,7 +1848,7 @@ func TestHandleSessions_SupportsJSONLMessagesUpToStoreCap(t *testing.T) {
 
 	sessionKey := picoSessionPrefix + "detail-large-jsonl"
 	largeContent := strings.Repeat("x", 9*1024*1024)
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role:    "user",
 		Content: largeContent,
 	}); err != nil {
@@ -1895,7 +1919,7 @@ func TestHandleListSessions_UsesImagePreviewForMediaOnlyMessage(t *testing.T) {
 	}
 
 	sessionKey := picoSessionPrefix + "preview-media-only"
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role:  "user",
 		Media: []string{"data:image/png;base64,abc123"},
 	}); err != nil {
@@ -1940,7 +1964,7 @@ func TestHandleDeleteSession_JSONLStorage(t *testing.T) {
 	}
 
 	sessionKey := legacyPicoSessionPrefix + "delete-jsonl"
-	if err := store.AddFullMessage(nil, sessionKey, providers.Message{
+	if err := store.AddFullMessage(nil, sessionKey, protocoltypes.Message{
 		Role:    "user",
 		Content: "delete me",
 	}); err != nil {
@@ -2096,7 +2120,7 @@ func TestHandleSessions_ListsLegacyJSONLWithoutMeta(t *testing.T) {
 	dir := sessionsTestDir(t, configPath)
 	sessionKey := legacyPicoSessionPrefix + "missing-meta"
 	base := filepath.Join(dir, sanitizeSessionKey(sessionKey))
-	line, err := json.Marshal(providers.Message{Role: "user", Content: "recover me"})
+	line, err := json.Marshal(protocoltypes.Message{Role: "user", Content: "recover me"})
 	if err != nil {
 		t.Fatalf("Marshal(message) error = %v", err)
 	}

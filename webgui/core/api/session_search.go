@@ -16,7 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 // Session search is designed to stay cheap even with many long conversations:
@@ -105,7 +105,7 @@ func (s *sessionSearchScanner) full() bool {
 
 // feed processes one persisted message, advancing the visible transcript index
 // exactly like handleGetSession does so returned indexes map to chat anchors.
-func (s *sessionSearchScanner) feed(msg providers.Message) {
+func (s *sessionSearchScanner) feed(msg protocoltypes.Message) {
 	if s.preview == "" && msg.Role == "user" {
 		s.preview = truncateRunes(strings.TrimSpace(msg.Content), maxSessionTitleRunes)
 	}
@@ -113,7 +113,7 @@ func (s *sessionSearchScanner) feed(msg providers.Message) {
 		return
 	}
 
-	entries := detailSessionMessages([]providers.Message{msg}, s.maxArgs)
+	entries := detailSessionMessages([]protocoltypes.Message{msg}, s.maxArgs)
 	for j, entry := range entries {
 		if s.full() {
 			break
@@ -392,7 +392,7 @@ func (h *Handler) scanSessionFileJSONL(
 			return ctx.Err()
 		}
 
-		var msg providers.Message
+		var msg protocoltypes.Message
 		if err := json.Unmarshal(line, &msg); err != nil {
 			continue
 		}

@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sipeed/picoclaw/pkg/providers/common"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
 )
 
 const (
@@ -101,11 +101,11 @@ func hasModelConfiguration(m *config.ModelConfig) bool {
 	if apiBase == "" {
 		return false
 	}
-	switch providers.NormalizeProvider(protocol) {
+	switch modelconfig.NormalizeProvider(protocol) {
 	case "anthropic", "anthropic-messages", "alibaba-coding-anthropic":
 		return false
 	}
-	defaultBase := providers.DefaultAPIBaseForProtocol(protocol)
+	defaultBase := modelconfig.DefaultAPIBaseForProtocol(protocol)
 	return defaultBase == "" ||
 		normalizeAPIBaseForCompare(apiBase) != normalizeAPIBaseForCompare(defaultBase)
 }
@@ -170,7 +170,7 @@ func requiresRuntimeProbe(m *config.ModelConfig) bool {
 		return true
 	}
 
-	if providers.IsHTTPAPIProtocol(protocol) && providers.IsEmptyAPIKeyAllowedForProtocol(protocol) {
+	if modelconfig.IsHTTPAPIProtocol(protocol) && modelconfig.IsEmptyAPIKeyAllowedForProtocol(protocol) {
 		apiBase := strings.TrimSpace(m.APIBase)
 		return apiBase == "" || hasLocalAPIBase(apiBase)
 	}
@@ -274,7 +274,7 @@ func modelProbeAPIBase(m *config.ModelConfig) string {
 
 	// Resolve the default API base for any known protocol so that probes
 	// work even when the config stores only a provider without an explicit api_base.
-	if defaultBase := providers.DefaultAPIBaseForProtocol(protocol); defaultBase != "" {
+	if defaultBase := modelconfig.DefaultAPIBaseForProtocol(protocol); defaultBase != "" {
 		return normalizeModelProbeAPIBase(defaultBase)
 	}
 
@@ -327,7 +327,7 @@ func modelProtocol(m *config.ModelConfig) string {
 }
 
 func splitModel(m *config.ModelConfig) (protocol, modelID string) {
-	protocol, modelID = providers.ExtractProtocol(m)
+	protocol, modelID = modelconfig.ExtractProtocol(m)
 	return strings.ToLower(strings.TrimSpace(protocol)), strings.ToLower(strings.TrimSpace(modelID))
 }
 
@@ -406,7 +406,7 @@ func probeOpenAICompatibleModel(apiBase, modelID, apiKey string) bool {
 	if k := strings.TrimSpace(apiKey); k != "" {
 		h.Set("Authorization", "Bearer "+k)
 	}
-	entries, err := providers.ListUpstreamModels(ctx, fetchURL, nil, h)
+	entries, err := modelconfig.ListUpstreamModels(ctx, fetchURL, nil, h)
 	if err != nil {
 		return false
 	}

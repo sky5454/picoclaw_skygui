@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/memory"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 )
 
 func searchSessionsResponse(
@@ -46,7 +46,7 @@ func addSearchMessage(
 	t *testing.T,
 	store *memory.JSONLStore,
 	sessionKey string,
-	msg providers.Message,
+	msg protocoltypes.Message,
 ) {
 	t.Helper()
 
@@ -67,19 +67,19 @@ func TestHandleSearchSessions_JSONLFullTextMatchesAndIndex(t *testing.T) {
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "user", Content: "How do I deploy to production?"},
+		protocoltypes.Message{Role: "user", Content: "How do I deploy to production?"},
 	)
 	addSearchMessage(
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "assistant", Content: "Run the deploy script after tests pass."},
+		protocoltypes.Message{Role: "assistant", Content: "Run the deploy script after tests pass."},
 	)
 	addSearchMessage(
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "user", Content: "Thanks, that worked."},
+		protocoltypes.Message{Role: "user", Content: "Thanks, that worked."},
 	)
 
 	h := NewHandler(configPath)
@@ -134,7 +134,7 @@ func TestHandleSearchSessions_CaseInsensitive(t *testing.T) {
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "user", Content: "The Kubernetes cluster is healthy."},
+		protocoltypes.Message{Role: "user", Content: "The Kubernetes cluster is healthy."},
 	)
 
 	h := NewHandler(configPath)
@@ -159,15 +159,15 @@ func TestHandleSearchSessions_ExcludesToolsAndThoughts(t *testing.T) {
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "user", Content: "Visible greeting."},
+		protocoltypes.Message{Role: "user", Content: "Visible greeting."},
 	)
 	addSearchMessage(
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "tool", Content: "forbidden-tool-token"},
+		protocoltypes.Message{Role: "tool", Content: "forbidden-tool-token"},
 	)
-	addSearchMessage(t, store, sessionKey, providers.Message{
+	addSearchMessage(t, store, sessionKey, protocoltypes.Message{
 		Role:             "assistant",
 		Content:          "Normal reply.",
 		ReasoningContent: "forbidden-thought-token",
@@ -200,7 +200,7 @@ func TestHandleSearchSessions_ShortQueryReturnsEmpty(t *testing.T) {
 	dir := sessionsTestDir(t, configPath)
 	store := newSearchTestStore(t, dir)
 	sessionKey := legacyPicoSessionPrefix + "search-short"
-	addSearchMessage(t, store, sessionKey, providers.Message{Role: "user", Content: "hello"})
+	addSearchMessage(t, store, sessionKey, protocoltypes.Message{Role: "user", Content: "hello"})
 
 	h := NewHandler(configPath)
 	mux := http.NewServeMux()
@@ -225,7 +225,7 @@ func TestHandleSearchSessions_PerSessionCap(t *testing.T) {
 			t,
 			store,
 			sessionKey,
-			providers.Message{Role: "user", Content: "repeated needle here"},
+			protocoltypes.Message{Role: "user", Content: "repeated needle here"},
 		)
 	}
 
@@ -251,19 +251,19 @@ func TestHandleSearchSessions_OffsetPaging(t *testing.T) {
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "user", Content: "alpha keyword one"},
+		protocoltypes.Message{Role: "user", Content: "alpha keyword one"},
 	)
 	addSearchMessage(
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "assistant", Content: "beta keyword two"},
+		protocoltypes.Message{Role: "assistant", Content: "beta keyword two"},
 	)
 	addSearchMessage(
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "user", Content: "gamma keyword three"},
+		protocoltypes.Message{Role: "user", Content: "gamma keyword three"},
 	)
 
 	h := NewHandler(configPath)
@@ -308,7 +308,7 @@ func TestHandleSearchSessions_MostRecentFirst(t *testing.T) {
 		t,
 		store,
 		olderKey,
-		providers.Message{Role: "user", Content: "shared-topic about older"},
+		protocoltypes.Message{Role: "user", Content: "shared-topic about older"},
 	)
 	time.Sleep(10 * time.Millisecond)
 	newerKey := legacyPicoSessionPrefix + "search-newer"
@@ -316,7 +316,7 @@ func TestHandleSearchSessions_MostRecentFirst(t *testing.T) {
 		t,
 		store,
 		newerKey,
-		providers.Message{Role: "user", Content: "shared-topic about newer"},
+		protocoltypes.Message{Role: "user", Content: "shared-topic about newer"},
 	)
 
 	h := NewHandler(configPath)
@@ -343,7 +343,7 @@ func TestHandleSearchSessions_NoResults(t *testing.T) {
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "user", Content: "nothing relevant"},
+		protocoltypes.Message{Role: "user", Content: "nothing relevant"},
 	)
 
 	h := NewHandler(configPath)
@@ -367,18 +367,18 @@ func TestHandleSearchSessions_MessageIndexMatchesHistory(t *testing.T) {
 	store := newSearchTestStore(t, dir)
 
 	sessionKey := legacyPicoSessionPrefix + "search-index-sync"
-	addSearchMessage(t, store, sessionKey, providers.Message{Role: "user", Content: "first user"})
+	addSearchMessage(t, store, sessionKey, protocoltypes.Message{Role: "user", Content: "first user"})
 	addSearchMessage(
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "assistant", Content: "first assistant"},
+		protocoltypes.Message{Role: "assistant", Content: "first assistant"},
 	)
 	addSearchMessage(
 		t,
 		store,
 		sessionKey,
-		providers.Message{Role: "user", Content: "target-marker second user"},
+		protocoltypes.Message{Role: "user", Content: "target-marker second user"},
 	)
 
 	h := NewHandler(configPath)

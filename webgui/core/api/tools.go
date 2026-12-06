@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/sipeed/picoclaw/pkg/config"
-	integrationtools "github.com/sipeed/picoclaw/pkg/tools/integration"
+	"github.com/sipeed/picoclaw/pkg/tools/websearchconfig"
 )
 
 type toolCatalogEntry struct {
@@ -736,7 +736,7 @@ func normalizeWebSearchAPIKeys(apiKeys []string, apiKey string) ([]string, bool)
 }
 
 func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
-	opts := integrationtools.WebSearchToolOptionsFromConfig(cfg)
+	opts := websearchconfig.FromConfig(cfg)
 	current := resolveCurrentWebSearchProvider(cfg)
 	settings := map[string]webSearchProviderConfig{
 		"sogou": {
@@ -811,79 +811,79 @@ func buildWebSearchConfigResponse(cfg *config.Config) webSearchConfigResponse {
 		{
 			ID:         "multi",
 			Label:      "Multi (random parallel)",
-			Configured: integrationtools.WebSearchProviderReady(opts, "multi"),
+			Configured: opts.Ready("multi"),
 			Current:    cfg.Tools.Web.Provider == "multi",
 		},
 		{
 			ID:         "sogou",
 			Label:      "Sogou",
-			Configured: integrationtools.WebSearchProviderReady(opts, "sogou"),
+			Configured: opts.Ready("sogou"),
 			Current:    current == "sogou",
 		},
 		{
 			ID:         "duckduckgo",
 			Label:      "DuckDuckGo",
-			Configured: integrationtools.WebSearchProviderReady(opts, "duckduckgo"),
+			Configured: opts.Ready("duckduckgo"),
 			Current:    current == "duckduckgo",
 		},
 		{
 			ID:           "gemini",
 			Label:        "Gemini (Google Search)",
-			Configured:   integrationtools.WebSearchProviderReady(opts, "gemini"),
+			Configured:   opts.Ready("gemini"),
 			Current:      current == "gemini",
 			RequiresAuth: true,
 		},
 		{
 			ID:           "brave",
 			Label:        "Brave Search",
-			Configured:   integrationtools.WebSearchProviderReady(opts, "brave"),
+			Configured:   opts.Ready("brave"),
 			Current:      current == "brave",
 			RequiresAuth: true,
 		},
 		{
 			ID:           "tavily",
 			Label:        "Tavily",
-			Configured:   integrationtools.WebSearchProviderReady(opts, "tavily"),
+			Configured:   opts.Ready("tavily"),
 			Current:      current == "tavily",
 			RequiresAuth: true,
 		},
 		{
 			ID:           "kagi",
 			Label:        "Kagi Search",
-			Configured:   integrationtools.WebSearchProviderReady(opts, "kagi"),
+			Configured:   opts.Ready("kagi"),
 			Current:      current == "kagi",
 			RequiresAuth: true,
 		},
 		{
 			ID:         "keenable",
 			Label:      "Keenable",
-			Configured: integrationtools.WebSearchProviderReady(opts, "keenable"),
+			Configured: opts.Ready("keenable"),
 			Current:    current == "keenable",
 		},
 		{
 			ID:           "perplexity",
 			Label:        "Perplexity",
-			Configured:   integrationtools.WebSearchProviderReady(opts, "perplexity"),
+			Configured:   opts.Ready("perplexity"),
 			Current:      current == "perplexity",
 			RequiresAuth: true,
 		},
 		{
 			ID:         "searxng",
 			Label:      "SearXNG",
-			Configured: integrationtools.WebSearchProviderReady(opts, "searxng"),
+			Configured: opts.Ready("searxng"),
 			Current:    current == "searxng",
 		},
 		{
 			ID:           "glm_search",
 			Label:        "GLM Search",
-			Configured:   integrationtools.WebSearchProviderReady(opts, "glm_search"),
+			Configured:   opts.Ready("glm_search"),
 			Current:      current == "glm_search",
 			RequiresAuth: true,
 		},
 		{
 			ID:           "baidu_search",
 			Label:        "Baidu Search",
-			Configured:   integrationtools.WebSearchProviderReady(opts, "baidu_search"),
+			Configured:   opts.Ready("baidu_search"),
 			Current:      current == "baidu_search",
 			RequiresAuth: true,
 		},
@@ -909,9 +909,7 @@ func resolveCurrentWebSearchProvider(cfg *config.Config) string {
 	if cfg == nil || !cfg.Tools.IsToolEnabled("web") {
 		return ""
 	}
-	selected, err := integrationtools.ResolveWebSearchProviderName(
-		integrationtools.WebSearchToolOptionsFromConfig(cfg), "",
-	)
+	selected, err := websearchconfig.FromConfig(cfg).ResolveProviderName("")
 	if err != nil {
 		return ""
 	}

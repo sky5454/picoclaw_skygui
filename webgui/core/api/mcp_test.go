@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
-	picomcp "github.com/sipeed/picoclaw/pkg/mcp"
+	mcpdashboard "github.com/sipeed/picoclaw/pkg/mcp/dashboard"
 )
 
 func TestHandleGetMCPStatusFallbackRedactsSecrets(t *testing.T) {
@@ -36,12 +36,12 @@ func TestHandleGetMCPStatusFallbackRedactsSecrets(t *testing.T) {
 	if strings.Contains(recorder.Body.String(), "sk-fake-dashboard-secret") {
 		t.Fatalf("response leaked secret: %s", recorder.Body.String())
 	}
-	var response picomcp.DashboardResponse
+	var response mcpdashboard.DashboardResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
 	if response.RuntimeAvailable || len(response.Servers) != 1 ||
-		response.Servers[0].Status != picomcp.ConnectionDisconnected {
+		response.Servers[0].Status != mcpdashboard.ConnectionDisconnected {
 		t.Fatalf("unexpected fallback response: %#v", response)
 	}
 }
@@ -60,20 +60,20 @@ func TestReconcileMCPDashboardResponseUsesLatestConfiguration(t *testing.T) {
 		},
 	}
 
-	response := reconcileMCPDashboardResponse(picomcp.DashboardResponse{
+	response := reconcileMCPDashboardResponse(mcpdashboard.DashboardResponse{
 		Enabled:          true,
 		RuntimeAvailable: true,
-		Servers: []picomcp.DashboardServer{
+		Servers: []mcpdashboard.DashboardServer{
 			{
 				Name:    "disabled",
 				Enabled: true,
-				Status:  picomcp.ConnectionConnected,
-				Tools:   []picomcp.DashboardTool{{Name: "stale-tool"}},
+				Status:  mcpdashboard.ConnectionConnected,
+				Tools:   []mcpdashboard.DashboardTool{{Name: "stale-tool"}},
 			},
 			{
 				Name:    "removed",
 				Enabled: true,
-				Status:  picomcp.ConnectionConnected,
+				Status:  mcpdashboard.ConnectionConnected,
 			},
 		},
 	}, cfg)
@@ -82,7 +82,7 @@ func TestReconcileMCPDashboardResponseUsesLatestConfiguration(t *testing.T) {
 		t.Fatalf("response = %#v", response)
 	}
 	server := response.Servers[0]
-	if server.Name != "disabled" || server.Enabled || server.Status != picomcp.ConnectionDisabled {
+	if server.Name != "disabled" || server.Enabled || server.Status != mcpdashboard.ConnectionDisabled {
 		t.Fatalf("server = %#v", server)
 	}
 	if !server.Deferred || len(server.Tools) != 0 {

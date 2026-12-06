@@ -12,10 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sipeed/picoclaw/pkg/audio/asr"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
 )
 
 // registerModelRoutes binds model list management endpoints to the ServeMux.
@@ -113,8 +112,8 @@ func normalizeStoredModelConfig(mc *config.ModelConfig, defaultProvider string) 
 	}
 
 	if provider != "" {
-		normalizedProvider := providers.NormalizeProvider(provider)
-		if providers.IsSupportedModelProvider(normalizedProvider) && normalizedProvider != provider {
+		normalizedProvider := modelconfig.NormalizeProvider(provider)
+		if modelconfig.IsSupportedModelProvider(normalizedProvider) && normalizedProvider != provider {
 			mc.Provider = normalizedProvider
 			changed = true
 		}
@@ -123,22 +122,22 @@ func normalizeStoredModelConfig(mc *config.ModelConfig, defaultProvider string) 
 				model,
 				"/",
 			); found &&
-				providers.NormalizeProvider(strings.TrimSpace(provider)) == "elevenlabs" {
+				modelconfig.NormalizeProvider(strings.TrimSpace(provider)) == "elevenlabs" {
 				strippedModel = strings.TrimSpace(strippedModel)
 				if strippedModel != "" && strippedModel != mc.Model {
 					mc.Model = strippedModel
 					changed = true
 				}
 			}
-			if strings.TrimSpace(mc.Model) != asr.ElevenLabsSupportedModelID() {
-				mc.Model = asr.ElevenLabsSupportedModelID()
+			if strings.TrimSpace(mc.Model) != modelconfig.ElevenLabsSupportedModelID {
+				mc.Model = modelconfig.ElevenLabsSupportedModelID
 				changed = true
 			}
 		}
 		return changed
 	}
 
-	effectiveProvider, modelID := providers.SplitModelProviderAndID(model, defaultProvider)
+	effectiveProvider, modelID := modelconfig.SplitModelProviderAndID(model, defaultProvider)
 	if effectiveProvider == "" {
 		return changed
 	}
@@ -164,9 +163,9 @@ func normalizeIncomingModelConfig(mc *config.ModelConfig, defaultProvider string
 	mc.AuthMethod = strings.ToLower(strings.TrimSpace(mc.AuthMethod))
 	mc.ProviderSort = strings.ToLower(strings.TrimSpace(mc.ProviderSort))
 	if mc.Provider == "" {
-		mc.Provider, mc.Model = providers.SplitModelProviderAndID(mc.Model, defaultProvider)
+		mc.Provider, mc.Model = modelconfig.SplitModelProviderAndID(mc.Model, defaultProvider)
 	} else {
-		mc.Provider = providers.NormalizeProvider(mc.Provider)
+		mc.Provider = modelconfig.NormalizeProvider(mc.Provider)
 		if mc.Provider == "elevenlabs" {
 			if _, strippedModel, found := strings.Cut(mc.Model, "/"); found {
 				strippedModel = strings.TrimSpace(strippedModel)
@@ -182,7 +181,7 @@ func normalizeIncomingModelConfig(mc *config.ModelConfig, defaultProvider string
 }
 
 func createAllowedForProvider(provider string) bool {
-	normalized := providers.NormalizeProvider(provider)
+	normalized := modelconfig.NormalizeProvider(provider)
 	switch normalized {
 	case "bedrock":
 		// Bedrock currently authenticates through the AWS SDK credential chain
@@ -194,7 +193,7 @@ func createAllowedForProvider(provider string) bool {
 	case "claude-cli", "codex-cli":
 		return cliProviderCreateAllowedFromCurrentStatus(normalized)
 	default:
-		return providers.IsCreatableModelProvider(normalized)
+		return modelconfig.IsCreatableModelProvider(normalized)
 	}
 }
 
@@ -209,8 +208,8 @@ func cliProviderCreateAllowedFromCurrentStatus(provider string) bool {
 	return status.Available
 }
 
-func modelProviderOptionsForResponse() []providers.ModelProviderOption {
-	options := providers.ModelProviderOptions()
+func modelProviderOptionsForResponse() []modelconfig.ModelProviderOption {
+	options := modelconfig.ModelProviderOptions()
 	for i := range options {
 		options[i].CreateAllowed = createAllowedForProvider(options[i].ID)
 	}
@@ -219,7 +218,7 @@ func modelProviderOptionsForResponse() []providers.ModelProviderOption {
 
 func defaultModelAllowedForModelConfig(mc *config.ModelConfig, defaultProvider string) bool {
 	provider, _ := modelConfigProviderAndID(mc, defaultProvider)
-	return providers.IsDefaultModelProvider(provider)
+	return modelconfig.IsDefaultModelProvider(provider)
 }
 
 func validateIncomingModelConfig(mc *config.ModelConfig, existing *config.ModelConfig) error {
@@ -232,18 +231,18 @@ func validateIncomingModelConfig(mc *config.ModelConfig, existing *config.ModelC
 	if strings.TrimSpace(mc.Provider) == "" {
 		return fmt.Errorf("provider is required")
 	}
-	if !providers.IsSupportedModelProvider(mc.Provider) {
+	if !modelconfig.IsSupportedModelProvider(mc.Provider) {
 		return fmt.Errorf("provider %q is not supported", mc.Provider)
 	}
-	if mc.Provider == "elevenlabs" && strings.TrimSpace(mc.Model) != asr.ElevenLabsSupportedModelID() {
-		return fmt.Errorf("provider %q only supports model %q", mc.Provider, asr.ElevenLabsSupportedModelID())
+	if mc.Provider == "elevenlabs" && strings.TrimSpace(mc.Model) != modelconfig.ElevenLabsSupportedModelID {
+		return fmt.Errorf("provider %q only supports model %q", mc.Provider, modelconfig.ElevenLabsSupportedModelID)
 	}
 	if !createAllowedForProvider(mc.Provider) {
 		if existing == nil {
 			return fmt.Errorf("provider %q is not available for new models", mc.Provider)
 		}
-		existingProvider, _ := providers.ExtractProtocol(existing)
-		if providers.NormalizeProvider(existingProvider) != mc.Provider {
+		existingProvider, _ := modelconfig.ExtractProtocol(existing)
+		if modelconfig.NormalizeProvider(existingProvider) != mc.Provider {
 			return fmt.Errorf("provider %q is not available for selection", mc.Provider)
 		}
 	}
@@ -400,13 +399,13 @@ func validateDefaultChainReference(
 		)
 	}
 
-	resolved, err := providers.ResolveModelConfig(cfg, modelName)
+	resolved, err := modelconfig.ResolveModelConfig(cfg, modelName)
 	if err != nil || resolved == nil {
-		ref := providers.ParseModelRef(modelName, defaultChainProvider(cfg))
+		ref := modelconfig.ParseModelRef(modelName, defaultChainProvider(cfg))
 		if ref != nil &&
 			strings.TrimSpace(ref.Provider) != "" &&
 			strings.TrimSpace(ref.Model) != "" &&
-			!providers.IsDefaultModelProvider(ref.Provider) {
+			!modelconfig.IsDefaultModelProvider(ref.Provider) {
 			if defaultContext {
 				return fmt.Errorf("model %q cannot be used as the default chat model", modelName)
 			}
@@ -415,7 +414,7 @@ func validateDefaultChainReference(
 		if ref != nil &&
 			strings.TrimSpace(ref.Provider) != "" &&
 			strings.TrimSpace(ref.Model) != "" &&
-			providers.IsDefaultModelProvider(ref.Provider) {
+			modelconfig.IsDefaultModelProvider(ref.Provider) {
 			return rawModelConfigurationError(modelName, defaultContext)
 		}
 		return validateDefaultChainModelSet(
@@ -452,7 +451,7 @@ func rawModelConfigurationError(modelName string, defaultContext bool) error {
 
 func defaultChainProvider(cfg *config.Config) string {
 	if cfg != nil && strings.TrimSpace(cfg.Agents.Defaults.Provider) != "" {
-		return providers.NormalizeProvider(cfg.Agents.Defaults.Provider)
+		return modelconfig.NormalizeProvider(cfg.Agents.Defaults.Provider)
 	}
 	return "openai"
 }
@@ -474,15 +473,15 @@ func defaultChainReferenceIdentity(cfg *config.Config, modelName string) string 
 		if alias := strings.TrimSpace(modelCfg.ModelName); alias != "" {
 			return "model_name:" + alias
 		}
-		provider, modelID := providers.ExtractProtocol(modelCfg)
-		return providers.ModelKey(provider, modelID)
+		provider, modelID := modelconfig.ExtractProtocol(modelCfg)
+		return modelconfig.ModelKey(provider, modelID)
 	}
 
-	ref := providers.ParseModelRef(modelName, defaultProvider)
+	ref := modelconfig.ParseModelRef(modelName, defaultProvider)
 	if ref == nil {
 		return ""
 	}
-	return providers.ModelKey(ref.Provider, ref.Model)
+	return modelconfig.ModelKey(ref.Provider, ref.Model)
 }
 
 func validateDefaultModelChain(
@@ -627,7 +626,7 @@ func (h *Handler) handleListModels(w http.ResponseWriter, r *http.Request) {
 
 	models := make([]modelResponse, 0, len(cfg.ModelList))
 	for i, m := range cfg.ModelList {
-		provider, modelID := providers.ExtractProtocol(m)
+		provider, modelID := modelconfig.ExtractProtocol(m)
 		models = append(models, modelResponse{
 			Index:               i,
 			ModelName:           m.ModelName,
@@ -865,7 +864,7 @@ func (h *Handler) handleUpdateModel(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(cfg.ModelList[idx].Provider) == "" {
 			existingRawModel := strings.TrimSpace(cfg.ModelList[idx].Model)
 			incomingModel := strings.TrimSpace(mc.Model)
-			existingProtocol, existingModelID := providers.ExtractProtocol(cfg.ModelList[idx])
+			existingProtocol, existingModelID := modelconfig.ExtractProtocol(cfg.ModelList[idx])
 			if existingRawModel != "" && existingRawModel != existingModelID && incomingModel != "" {
 				if incomingModel == existingModelID {
 					mc.Model = existingRawModel
@@ -1208,7 +1207,7 @@ func (h *Handler) handleFetchModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !providers.IsModelProviderFetchable(req.Provider) {
+	if !modelconfig.IsModelProviderFetchable(req.Provider) {
 		http.Error(w, fmt.Sprintf("provider %q does not support model listing", req.Provider), http.StatusBadRequest)
 		return
 	}
@@ -1223,7 +1222,7 @@ func (h *Handler) handleFetchModels(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if apiBase == "" {
-		apiBase = providers.DefaultAPIBaseForProtocol(req.Provider)
+		apiBase = modelconfig.DefaultAPIBaseForProtocol(req.Provider)
 	}
 	if apiBase == "" {
 		http.Error(w, fmt.Sprintf("No default API base for provider %q", req.Provider), http.StatusBadRequest)
@@ -1262,17 +1261,17 @@ func (h *Handler) lookupStoredAPIKey(index int, reqProvider, reqAPIBase string) 
 		return ""
 	}
 	stored := cfg.ModelList[index]
-	storedProvider, _ := providers.ExtractProtocol(stored)
-	if providers.NormalizeProvider(reqProvider) != providers.NormalizeProvider(storedProvider) {
+	storedProvider, _ := modelconfig.ExtractProtocol(stored)
+	if modelconfig.NormalizeProvider(reqProvider) != modelconfig.NormalizeProvider(storedProvider) {
 		return ""
 	}
 	effectiveReqBase := strings.TrimSpace(reqAPIBase)
 	if effectiveReqBase == "" {
-		effectiveReqBase = providers.DefaultAPIBaseForProtocol(reqProvider)
+		effectiveReqBase = modelconfig.DefaultAPIBaseForProtocol(reqProvider)
 	}
 	effectiveStoredBase := strings.TrimSpace(stored.APIBase)
 	if effectiveStoredBase == "" {
-		effectiveStoredBase = providers.DefaultAPIBaseForProtocol(storedProvider)
+		effectiveStoredBase = modelconfig.DefaultAPIBaseForProtocol(storedProvider)
 	}
 	if normalizeAPIBaseForCompare(effectiveReqBase) != normalizeAPIBaseForCompare(effectiveStoredBase) {
 		return ""
@@ -1287,7 +1286,7 @@ type upstreamModel struct {
 
 func fetchUpstreamModels(ctx context.Context, provider, apiBase, apiKey string) ([]upstreamModel, error) {
 	apiBase = strings.TrimRight(strings.TrimSpace(apiBase), "/")
-	provider = providers.NormalizeProvider(provider)
+	provider = modelconfig.NormalizeProvider(provider)
 
 	var fetchURL string
 	switch provider {
@@ -1365,7 +1364,7 @@ func fetchOpenAICompatibleModels(ctx context.Context, fetchURL, apiKey string) (
 	if k := strings.TrimSpace(apiKey); k != "" {
 		h.Set("Authorization", "Bearer "+k)
 	}
-	raw, err := providers.ListUpstreamModels(ctx, fetchURL, nil, h)
+	raw, err := modelconfig.ListUpstreamModels(ctx, fetchURL, nil, h)
 	if err != nil {
 		return nil, err
 	}
@@ -1525,17 +1524,17 @@ func (h *Handler) handleTestInlineModel(w http.ResponseWriter, r *http.Request) 
 		cfg, err := config.LoadConfig(h.configPath)
 		if err == nil && *req.ModelIndex >= 0 && *req.ModelIndex < len(cfg.ModelList) {
 			stored := cfg.ModelList[*req.ModelIndex]
-			storedProvider, _ := providers.ExtractProtocol(stored)
-			reqProvider := providers.NormalizeProvider(m.Provider)
-			providerMatch := reqProvider == "" || reqProvider == providers.NormalizeProvider(storedProvider)
+			storedProvider, _ := modelconfig.ExtractProtocol(stored)
+			reqProvider := modelconfig.NormalizeProvider(m.Provider)
+			providerMatch := reqProvider == "" || reqProvider == modelconfig.NormalizeProvider(storedProvider)
 
 			effectiveReqBase := strings.TrimSpace(m.APIBase)
 			if effectiveReqBase == "" {
-				effectiveReqBase = providers.DefaultAPIBaseForProtocol(reqProvider)
+				effectiveReqBase = modelconfig.DefaultAPIBaseForProtocol(reqProvider)
 			}
 			effectiveStoredBase := strings.TrimSpace(stored.APIBase)
 			if effectiveStoredBase == "" {
-				effectiveStoredBase = providers.DefaultAPIBaseForProtocol(storedProvider)
+				effectiveStoredBase = modelconfig.DefaultAPIBaseForProtocol(storedProvider)
 			}
 			baseMatch := normalizeAPIBaseForCompare(effectiveReqBase) == normalizeAPIBaseForCompare(effectiveStoredBase)
 

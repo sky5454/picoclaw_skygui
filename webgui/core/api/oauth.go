@@ -14,7 +14,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/auth"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
 	oauthprovider "github.com/sipeed/picoclaw/pkg/providers/oauth"
 )
 
@@ -761,7 +761,7 @@ func (h *Handler) syncProviderAuthMethod(provider, authMethod string) error {
 }
 
 func modelBelongsToProvider(provider string, modelCfg *config.ModelConfig) bool {
-	protocol, _ := providers.ExtractProtocol(modelCfg)
+	protocol, _ := modelconfig.ExtractProtocol(modelCfg)
 	switch provider {
 	case oauthProviderOpenAI:
 		return protocol == "openai"

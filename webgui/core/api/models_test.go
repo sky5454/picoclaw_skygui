@@ -16,7 +16,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/auth"
 	"github.com/sipeed/picoclaw/pkg/config"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/modelconfig"
 )
 
 func resetModelProbeHooks(t *testing.T) {
@@ -611,8 +611,8 @@ func TestHandleListModels_CLIProvidersRequireInstalledCommands(t *testing.T) {
 	}
 
 	var resp struct {
-		Models          []modelResponse                 `json:"models"`
-		ProviderOptions []providers.ModelProviderOption `json:"provider_options"`
+		Models          []modelResponse                   `json:"models"`
+		ProviderOptions []modelconfig.ModelProviderOption `json:"provider_options"`
 	}
 	err = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if err != nil {
@@ -642,7 +642,7 @@ func TestHandleListModels_CLIProvidersRequireInstalledCommands(t *testing.T) {
 		)
 	}
 
-	optionsByID := make(map[string]providers.ModelProviderOption, len(resp.ProviderOptions))
+	optionsByID := make(map[string]modelconfig.ModelProviderOption, len(resp.ProviderOptions))
 	for _, option := range resp.ProviderOptions {
 		optionsByID[option.ID] = option
 	}
@@ -2384,8 +2384,8 @@ func TestHandleListModels_ReturnsProviderOptionsWithoutPersistingLegacyMigration
 	}
 
 	var resp struct {
-		Models          []modelResponse                 `json:"models"`
-		ProviderOptions []providers.ModelProviderOption `json:"provider_options"`
+		Models          []modelResponse                   `json:"models"`
+		ProviderOptions []modelconfig.ModelProviderOption `json:"provider_options"`
 	}
 	err = json.Unmarshal(rec.Body.Bytes(), &resp)
 	if err != nil {
@@ -2401,7 +2401,7 @@ func TestHandleListModels_ReturnsProviderOptionsWithoutPersistingLegacyMigration
 		t.Fatalf("model = %q, want %q", got, "openai/gpt-5.4")
 	}
 
-	optionsByID := make(map[string]providers.ModelProviderOption, len(resp.ProviderOptions))
+	optionsByID := make(map[string]modelconfig.ModelProviderOption, len(resp.ProviderOptions))
 	for _, option := range resp.ProviderOptions {
 		optionsByID[option.ID] = option
 	}
@@ -2584,8 +2584,8 @@ func TestHandleListModels_PreservesKnownProviderInCatalog(t *testing.T) {
 	}
 
 	var resp struct {
-		Models          []modelResponse                 `json:"models"`
-		ProviderOptions []providers.ModelProviderOption `json:"provider_options"`
+		Models          []modelResponse                   `json:"models"`
+		ProviderOptions []modelconfig.ModelProviderOption `json:"provider_options"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("Unmarshal() error = %v", err)
@@ -3439,7 +3439,7 @@ func TestValidateDefaultChainReferenceRejectsUnconfiguredLegacyAliasUsingDefault
 		ModelList: []*config.ModelConfig{{
 			ModelName: "unconfigured",
 			Model:     "auto",
-			APIBase:   providers.DefaultAPIBaseForProtocol("openrouter"),
+			APIBase:   modelconfig.DefaultAPIBaseForProtocol("openrouter"),
 		}},
 	}
 

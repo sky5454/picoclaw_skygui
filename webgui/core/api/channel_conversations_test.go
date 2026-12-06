@@ -12,7 +12,7 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/memory"
-	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/providers/protocoltypes"
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
 )
@@ -40,17 +40,17 @@ func TestChannelConversationsScopeAuthorizationAndLegacyHistory(t *testing.T) {
 		"agent:main:weixin:direct:fixture-weixin",
 		"agent:main:pico:direct:pico:wrong-alias",
 	},
-		providers.Message{Role: "system", Content: "fixture-system-secret"},
-		providers.Message{Role: "user", Content: "fixture-WeChat-message"},
-		providers.Message{Role: "tool", Content: "fixture-tool-secret"},
-		providers.Message{Role: "assistant", Content: "fixture-delivered-reply", ReasoningContent: "fixture-hidden-thought"},
-		providers.Message{Role: "user", Media: []string{"file:///fixture-attachment-token"}},
+		protocoltypes.Message{Role: "system", Content: "fixture-system-secret"},
+		protocoltypes.Message{Role: "user", Content: "fixture-WeChat-message"},
+		protocoltypes.Message{Role: "tool", Content: "fixture-tool-secret"},
+		protocoltypes.Message{Role: "assistant", Content: "fixture-delivered-reply", ReasoningContent: "fixture-hidden-thought"},
+		protocoltypes.Message{Role: "user", Media: []string{"file:///fixture-attachment-token"}},
 	)
 	feishuKey := writeScopedChannelFixture(t, worker, "feishu", "worker", "group:fixture-feishu", nil,
-		providers.Message{Role: "user", Content: "fixture-Feishu-message"},
+		protocoltypes.Message{Role: "user", Content: "fixture-Feishu-message"},
 	)
 	picoKey := writeScopedChannelFixture(t, main, "pico", "main", "direct:pico:fixture-browser", nil,
-		providers.Message{Role: "user", Content: "fixture-browser-message"},
+		protocoltypes.Message{Role: "user", Content: "fixture-browser-message"},
 	)
 	writeChannelFixture(t, main, "agent_main_weixin_direct_fixture-weixin.jsonl", `{"role":"user","content":"stale alias"}`)
 	writeChannelFixture(t, main, "agent_main_weixin_direct_other.jsonl", `{"role":"user","content":"legacy jsonl"}`)
@@ -122,9 +122,9 @@ func TestChannelConversationsScopeAuthorizationAndLegacyHistory(t *testing.T) {
 
 func TestChannelConversationPaginationHonorsRetainedHistory(t *testing.T) {
 	dir := t.TempDir()
-	var fixture []providers.Message
+	var fixture []protocoltypes.Message
 	for i := 1; i <= 58; i++ {
-		fixture = append(fixture, providers.Message{Role: "user", Content: fmt.Sprintf("fixture line %d", i)})
+		fixture = append(fixture, protocoltypes.Message{Role: "user", Content: fmt.Sprintf("fixture line %d", i)})
 	}
 	key := writeScopedChannelFixture(t, dir, "weixin", "main", "direct:fixture", nil, fixture...)
 	entry := channelConversationFile{dir: dir, file: key + ".jsonl", skip: 3}
@@ -150,7 +150,7 @@ func decodeChannelConversations(t *testing.T, recorder *httptest.ResponseRecorde
 	return result.Conversations, result.Enabled
 }
 
-func writeScopedChannelFixture(t *testing.T, dir, channel, agent, chat string, aliases []string, messages ...providers.Message) string {
+func writeScopedChannelFixture(t *testing.T, dir, channel, agent, chat string, aliases []string, messages ...protocoltypes.Message) string {
 	t.Helper()
 	scope := session.SessionScope{
 		Version: session.ScopeVersionV1,

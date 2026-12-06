@@ -274,8 +274,8 @@ github.com/segmentio/encoding v0.5.4 h1:OW1VRern8Nw6ITAtwSZ7Idrl3MXCFwXHPgqESYfv
 github.com/segmentio/encoding v0.5.4/go.mod h1:HS1ZKa3kSN32ZHVZ7ZLPLXWvOVIiZtyJnO1gPH1sKt0=
 github.com/sergi/go-diff v1.4.0 h1:n/SP9D5ad1fORl+llWyN+D6qoUETXNZARKjyY2/KVCw=
 github.com/sergi/go-diff v1.4.0/go.mod h1:A0bzQcvG0E7Rwjx0REVgAGH58e96+X0MeOfepqsbeW4=
-github.com/sky5454/picoclaw_afj v0.5.8-0.20261206085311-691840c787e2 h1:v4LQLbrT0J+IKQ+iNH+hAh5/3mcxs0Wkha0xfyT9nB8=
-github.com/sky5454/picoclaw_afj v0.5.8-0.20261206085311-691840c787e2/go.mod h1:vrxvm77zlnhowww7zos07Cj/xMMZUaZ0zc/7pQ/NYrA=
+github.com/sky5454/picoclaw_afj v0.5.8-0.20261206091426-15ef07accb97 h1:ldUJs4auaj6FKxyupjzOANqtMC5pKJ6zA3X9BomwhT0=
+github.com/sky5454/picoclaw_afj v0.5.8-0.20261206091426-15ef07accb97/go.mod h1:nsY3e+cQBVHmnGWrR8YtBHztTReVqq7Htj0RawbXHlY=
 github.com/slack-go/slack v0.36.0 h1:YZTAijN2MWhKgpH22kxcygiRK+V9N+UW8yXlPIMpoOo=
 github.com/slack-go/slack v0.36.0/go.mod h1:D7yMVdS5Yidk5fDP+U6aySggGrRV9Gzs5L5nr7C5DoM=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=

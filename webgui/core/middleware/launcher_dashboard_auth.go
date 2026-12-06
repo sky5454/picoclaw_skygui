@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -46,6 +47,8 @@ func randomURLToken(n int) (string, error) {
 // LauncherDashboardAuthConfig holds runtime material for dashboard access checks.
 type LauncherDashboardAuthConfig struct {
 	ExpectedCookie string
+	// IsLocalWorkbench checks the transport and origin after successful session authentication.
+	IsLocalWorkbench func(*http.Request) bool
 	// LocalAutoLogin enables one-shot startup auto-login.
 	LocalAutoLogin *LauncherDashboardLocalAutoLogin
 	// SecureCookie sets the session cookie's Secure flag. If nil, DefaultLauncherDashboardSecureCookie is used.
@@ -143,6 +146,9 @@ func LauncherDashboardAuth(cfg LauncherDashboardAuthConfig, next http.Handler) h
 			return
 		}
 		if validLauncherDashboardAuth(r, cfg) {
+			if cfg.IsLocalWorkbench != nil && cfg.IsLocalWorkbench(r) {
+				r = r.WithContext(context.WithValue(r.Context(), localWorkbenchContextKey{}, true))
+			}
 			next.ServeHTTP(w, r)
 			return
 		}

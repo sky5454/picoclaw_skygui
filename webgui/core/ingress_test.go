@@ -27,7 +27,8 @@ func TestLINEIngressIsExactAndKeepsNetworkPolicy(t *testing.T) {
 	i := testChannelIngress(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/_ipc/line" ||
 			r.Header.Get(ingressChannelHeader) != "work-line" || r.Header.Get(ingressRemoteIPHeader) != "" ||
-			r.Header.Get("X-Line-Signature") != "line-signature" || r.Header.Get("Cookie") != "" {
+			r.Header.Get("X-Line-Signature") != "line-signature" || r.Header.Get("Cookie") != "" ||
+			r.Header.Get(middleware.LocalWorkbenchHeader) != "" {
 			t.Errorf("unexpected forwarded LINE request: %s %s %+v", r.Method, r.URL.Path, r.Header)
 		}
 		body, err := io.ReadAll(r.Body)
@@ -76,6 +77,7 @@ func TestLINEIngressIsExactAndKeepsNetworkPolicy(t *testing.T) {
 		r.Header.Set("X-Requested-With", tc.csrf)
 		r.Header.Set(ingressChannelHeader, "forged-channel")
 		r.Header.Set(ingressRemoteIPHeader, "198.51.100.7")
+		r.Header.Set(middleware.LocalWorkbenchHeader, "1")
 		r.Header.Set("X-Forwarded-For", "192.0.2.9")
 		record := httptest.NewRecorder()
 		handler.ServeHTTP(record, r)
@@ -163,7 +165,8 @@ func TestA2AIngressAuthHeadersAndStreaming(t *testing.T) {
 	canceled := make(chan struct{})
 	i := testChannelIngress(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(ingressChannelHeader) != "agent" || r.Header.Get(ingressRemoteIPHeader) != "127.0.0.1" ||
-			r.Header.Get("X-Forwarded-For") != "" || r.Host != "private-agent.example" {
+			r.Header.Get("X-Forwarded-For") != "" || r.Header.Get(middleware.LocalWorkbenchHeader) != "" ||
+			r.Host != "private-agent.example" {
 			t.Errorf("unexpected A2A request: Host %q, headers %+v", r.Host, r.Header)
 		}
 		switch r.URL.Path {
@@ -212,6 +215,7 @@ func TestA2AIngressAuthHeadersAndStreaming(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Host = "private-agent.example"
+		req.Header.Set(middleware.LocalWorkbenchHeader, "1")
 		if tc.token != "" {
 			req.Header.Set("Authorization", "Bearer "+tc.token)
 		}

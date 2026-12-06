@@ -13,6 +13,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
+	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
 )
 
 // registerPicoRoutes binds Pico Channel management endpoints to the ServeMux.
@@ -35,7 +36,7 @@ func (h *Handler) createWsProxy(origProtocol string, upstreamProtocol string) *h
 	wsProxy := &httputil.ReverseProxy{
 		Transport: h.gatewayTransport,
 		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(gatewayProxyURL)
+			rewritePicoIPC(r)
 			r.Out.Header.Del(protocolKey)
 			if upstreamProtocol != "" {
 				r.Out.Header.Set(protocolKey, upstreamProtocol)
@@ -62,13 +63,21 @@ func (h *Handler) createPicoHTTPProxy(token string) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Transport: h.gatewayTransport,
 		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(gatewayProxyURL)
+			rewritePicoIPC(r)
 			r.Out.Header.Set("Authorization", "Bearer "+token)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			logger.Errorf("Failed to proxy Pico HTTP request: %v", err)
 			http.Error(w, "Gateway unavailable: "+err.Error(), http.StatusBadGateway)
 		},
+	}
+}
+
+func rewritePicoIPC(r *httputil.ProxyRequest) {
+	r.SetURL(gatewayProxyURL)
+	middleware.StripLocalWorkbenchHeader(r.Out)
+	if middleware.IsLocalWorkbench(r.In) {
+		r.Out.Header.Set(middleware.LocalWorkbenchHeader, "1")
 	}
 }
 

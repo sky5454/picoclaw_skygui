@@ -20,6 +20,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/gatewayipc"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
 )
 
 // Private gateway channel routing headers. Set these after ReverseProxy strips
@@ -37,6 +38,7 @@ func (i *channelIngress) proxy(channel, destination string, a2aRequest bool) *ht
 		FlushInterval: -1,
 		Rewrite: func(proxy *httputil.ProxyRequest) {
 			proxy.SetURL(ingressIPCOrigin)
+			middleware.StripLocalWorkbenchHeader(proxy.Out)
 			proxy.Out.URL.Path = destination
 			proxy.Out.URL.RawPath = ""
 			proxy.Out.Header.Del(ingressRemoteIPHeader)

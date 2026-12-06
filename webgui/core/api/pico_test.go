@@ -16,6 +16,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/gatewayipc"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
+	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
 )
 
 func newPicoProxyRequest(method, path string) *http.Request {
@@ -488,6 +489,9 @@ func TestHandleWebSocketProxyUpgradesOverIPC(t *testing.T) {
 		if r.Header.Get("Origin") != "http://tunnel.example" || r.Header.Get(protocolKey) != tokenPrefix+"ui-token" {
 			t.Errorf("unexpected origin or WebSocket subprotocol on upstream")
 		}
+		if r.Header.Get(middleware.LocalWorkbenchHeader) != "" {
+			t.Error("forwarded an incoming workbench marker")
+		}
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
 			t.Errorf("upstream WebSocket upgrade: %v", err)
@@ -508,9 +512,10 @@ func TestHandleWebSocketProxyUpgradesOverIPC(t *testing.T) {
 	dialer := websocket.Dialer{Subprotocols: []string{"browser-protocol"}}
 	url := "ws" + strings.TrimPrefix(frontend.URL, "http") + "/pico/ws?session_id=test-session"
 	headers := http.Header{
-		"Origin":           {"http://tunnel.example"},
-		"Host":             {"fake-upstream.example"},
-		"X-Forwarded-Host": {"evil.example"},
+		"Origin":                        {"http://tunnel.example"},
+		"Host":                          {"fake-upstream.example"},
+		"X-Forwarded-Host":              {"evil.example"},
+		middleware.LocalWorkbenchHeader: {"1"},
 	}
 	conn, _, err := dialer.DialContext(t.Context(), url, headers)
 	if err != nil {
@@ -526,6 +531,107 @@ func TestHandleWebSocketProxyUpgradesOverIPC(t *testing.T) {
 	_, body, err := conn.ReadMessage()
 	if err != nil || string(body) != "through IPC" {
 		t.Fatalf("WebSocket echo = %q, %v", body, err)
+	}
+}
+
+func TestAuthenticatedLocalWorkbenchMarksPicoIPC(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	h := setupTestPicoIPC(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		marker := r.Header.Get(middleware.LocalWorkbenchHeader)
+		if r.URL.Path != "/pico/ws" {
+			_, _ = io.WriteString(w, marker)
+			return
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Errorf("upstream WebSocket upgrade: %v", err)
+			return
+		}
+		defer conn.Close()
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(marker)); err != nil {
+			t.Errorf("write upstream marker: %v", err)
+		}
+	}))
+	mux := http.NewServeMux()
+	h.registerPicoRoutes(mux)
+	policy, err := middleware.LocalWorkbenchPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frontend := httptest.NewServer(middleware.LauncherDashboardAuth(middleware.LauncherDashboardAuthConfig{
+		ExpectedCookie:   "test-session",
+		IsLocalWorkbench: policy,
+	}, mux))
+	defer frontend.Close()
+	dialer := websocket.Dialer{HandshakeTimeout: 3 * time.Second}
+	wsURL := "ws" + strings.TrimPrefix(frontend.URL, "http") + "/pico/ws"
+	sessionCookie := middleware.LauncherDashboardCookieName + "=test-session"
+	for _, tc := range []struct {
+		name      string
+		cookie    string
+		origin    string
+		forwarded bool
+		marker    string
+	}{
+		{name: "local", cookie: sessionCookie, origin: frontend.URL, marker: "1"},
+		{name: "no session", origin: frontend.URL},
+		{name: "remote origin", cookie: sessionCookie, origin: "https://example.org"},
+		{name: "forwarded peer", cookie: sessionCookie, origin: frontend.URL, forwarded: true},
+		{name: "missing origin", cookie: sessionCookie},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			headers := http.Header{middleware.LocalWorkbenchHeader: {"forged"}}
+			if tc.cookie != "" {
+				headers.Set("Cookie", tc.cookie)
+			}
+			if tc.origin != "" {
+				headers.Set("Origin", tc.origin)
+			}
+			if tc.forwarded {
+				headers.Set("X-Forwarded-For", "127.0.0.1")
+			}
+			conn, resp, err := dialer.DialContext(t.Context(), wsURL, headers)
+			if tc.cookie == "" {
+				if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+					t.Fatalf("unauthenticated dial: %v, %v", resp, err)
+				}
+				defer resp.Body.Close()
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+			_, marker, err := conn.ReadMessage()
+			if err != nil || string(marker) != tc.marker {
+				t.Errorf("IPC marker = %q, %v, want %q", marker, err, tc.marker)
+			}
+		})
+	}
+	for _, fetchSite := range []string{"same-origin", "cross-site"} {
+		t.Run("media "+fetchSite, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, frontend.URL+"/pico/media/example", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Cookie", sessionCookie)
+			req.Header.Set("Sec-Fetch-Site", fetchSite)
+			req.Header.Set(middleware.LocalWorkbenchHeader, "forged")
+			resp, err := frontend.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			marker, err := io.ReadAll(resp.Body)
+			want := ""
+			if fetchSite == "same-origin" {
+				want = "1"
+			}
+			if err != nil || resp.StatusCode != http.StatusOK || string(marker) != want {
+				t.Errorf("media status %d, IPC marker = %q, %v, want %q", resp.StatusCode, marker, err, want)
+			}
+		})
 	}
 }
 

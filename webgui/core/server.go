@@ -215,9 +215,14 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 	if err != nil {
 		return nil, fmt.Errorf("launcher address policy: %w", err)
 	}
+	localWorkbench, err := middleware.LocalWorkbenchPolicy(cfg.TrustedProxyCIDRs)
+	if err != nil {
+		return nil, fmt.Errorf("local workbench address policy: %w", err)
+	}
 	auth := middleware.LauncherDashboardAuth(middleware.LauncherDashboardAuthConfig{
-		ExpectedCookie: cookie,
-		LocalAutoLogin: grant,
+		ExpectedCookie:   cookie,
+		IsLocalWorkbench: localWorkbench,
+		LocalAutoLogin:   grant,
 	}, allowed)
 	ingress := newChannelIngress(utils.GetPicoclawHome(), configPath)
 	webhook, err := middleware.IPAllowlist(ipPolicy, http.HandlerFunc(ingress.serveLine))

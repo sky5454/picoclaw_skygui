@@ -17,6 +17,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/gatewayipc"
 	"github.com/sipeed/picoclaw/pkg/logger"
+	"github.com/sky5454/picoclaw_skygui/webgui/core/middleware"
 )
 
 type channelIngress struct {
@@ -48,6 +49,7 @@ func (i *channelIngress) serveLine(w http.ResponseWriter, r *http.Request) {
 
 func (i *channelIngress) dashboard(next, line http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		middleware.StripLocalWorkbenchHeader(r)
 		switch ingressPathRoot(path.Clean(r.URL.Path)) {
 		case "_ipc", "a2a", ".well-known":
 			http.NotFound(w, r)

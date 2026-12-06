@@ -15,7 +15,6 @@ import (
 
 	"rsc.io/qr"
 
-	"github.com/sipeed/picoclaw/pkg/channels/weixin"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 )
@@ -23,8 +22,6 @@ import (
 const (
 	weixinFlowTTL   = 5 * time.Minute
 	weixinFlowGCAge = 30 * time.Minute
-	weixinBaseURL   = "https://ilinkai.weixin.qq.com/"
-	weixinBotType   = "3"
 )
 
 const (
@@ -37,10 +34,10 @@ const (
 
 type weixinFlow struct {
 	ID        string
-	Qrcode    string // qrcode token from WeChat API (used for status polling)
-	QRDataURI string // base64 PNG data URI for display
-	AccountID string // IlinkBotID returned on confirmed
-	Status    string // wait / scaned / confirmed / expired / error
+	CoreState json.RawMessage // private continuation passed only to the core
+	QRDataURI string          // base64 PNG data URI for display
+	AccountID string          // IlinkBotID returned on confirmed
+	Status    string          // wait / scaned / confirmed / expired / error
 	Error     string
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -68,19 +65,20 @@ func (h *Handler) handleStartWeixinFlow(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	api, err := weixin.NewApiClient(weixinBaseURL, "", "")
+	reply, err := h.requestWeixinCore(ctx, weixinCoreRequest{Action: "start"})
 	if err != nil {
-		http.Error(w, fmt.Sprintf("failed to create weixin client: %v", err), http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	qrResp, err := api.GetQRCode(ctx, weixinBotType)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("failed to get QR code: %v", err), http.StatusInternalServerError)
+	if reply.Status == weixinStatusError {
+		http.Error(w, reply.Error, http.StatusInternalServerError)
 		return
 	}
-
-	dataURI, err := generateQRDataURI(qrResp.QrcodeImgContent)
+	if reply.Status != weixinStatusWait || len(reply.State) == 0 || reply.QRContent == "" {
+		http.Error(w, "invalid WeChat QR start response", http.StatusInternalServerError)
+		return
+	}
+	dataURI, err := generateQRDataURI(reply.QRContent)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("failed to generate QR image: %v", err), http.StatusInternalServerError)
 		return
@@ -89,7 +87,7 @@ func (h *Handler) handleStartWeixinFlow(w http.ResponseWriter, r *http.Request) 
 	now := time.Now()
 	flow := &weixinFlow{
 		ID:        newWeixinFlowID(),
-		Qrcode:    qrResp.Qrcode,
+		CoreState: reply.State,
 		QRDataURI: dataURI,
 		Status:    weixinStatusWait,
 		CreatedAt: now,
@@ -118,136 +116,62 @@ func (h *Handler) handlePollWeixinFlow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	flow, ok := h.getWeixinFlow(flowID)
-	if !ok {
+	flow, restart := h.pollWeixinFlow(r.Context(), flowID)
+	if flow == nil {
 		http.Error(w, "flow not found", http.StatusNotFound)
 		return
 	}
-
-	// Return terminal states directly without polling WeChat again
-	if flow.Status == weixinStatusConfirmed ||
-		flow.Status == weixinStatusExpired ||
-		flow.Status == weixinStatusError {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(weixinFlowResponse{
-			FlowID: flow.ID,
-			Status: flow.Status,
-			Error:  flow.Error,
-		})
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-
-	api, err := weixin.NewApiClient(weixinBaseURL, "", "")
-	if err != nil {
-		h.setWeixinFlowError(flowID, fmt.Sprintf("client error: %v", err))
-		flow, _ = h.getWeixinFlow(flowID)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(weixinFlowResponse{FlowID: flow.ID, Status: flow.Status, Error: flow.Error})
-		return
-	}
-
-	statusResp, err := api.GetQRCodeStatus(ctx, flow.Qrcode)
-	if err != nil {
-		// Transient error — keep current status, return it
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(weixinFlowResponse{
-			FlowID:    flow.ID,
-			Status:    flow.Status,
-			QRDataURI: flow.QRDataURI,
-		})
-		return
-	}
-
-	switch statusResp.Status {
-	case weixinStatusWait:
-		// no change
-
-	case weixinStatusScanned:
-		h.updateWeixinFlowStatus(flowID, weixinStatusScanned)
-
-	case weixinStatusConfirmed:
-		if statusResp.BotToken == "" {
-			h.setWeixinFlowError(flowID, "login confirmed but missing bot_token")
-			break
+	if restart {
+		if _, err := h.RestartGateway(); err != nil {
+			logger.WarnC("weixin", "WeChat binding saved but the gateway could not restart")
 		}
-		if saveErr := h.saveWeixinBinding(statusResp.BotToken, statusResp.IlinkBotID); saveErr != nil {
-			h.setWeixinFlowError(flowID, fmt.Sprintf("failed to save token: %v", saveErr))
-			logger.ErrorCF("weixin", "failed to save token", map[string]any{"error": saveErr.Error()})
-			break
-		}
-		h.setWeixinFlowConfirmed(flowID, statusResp.IlinkBotID)
-		logger.InfoCF("weixin", "QR login confirmed, token saved", map[string]any{
-			"flow_id":    flowID,
-			"account_id": statusResp.IlinkBotID,
-		})
-
-	case weixinStatusExpired:
-		h.updateWeixinFlowStatus(flowID, weixinStatusExpired)
-
-	default:
-		// unknown status, keep as-is
 	}
 
-	flow, _ = h.getWeixinFlow(flowID)
-	w.Header().Set("Content-Type", "application/json")
-	resp := weixinFlowResponse{
-		FlowID:    flow.ID,
-		Status:    flow.Status,
-		AccountID: flow.AccountID,
-		Error:     flow.Error,
-	}
+	resp := weixinFlowResponse{FlowID: flow.ID, Status: flow.Status, AccountID: flow.AccountID, Error: flow.Error}
 	if flow.Status == weixinStatusWait || flow.Status == weixinStatusScanned {
 		resp.QRDataURI = flow.QRDataURI
 	}
+	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-// saveWeixinBinding writes the token/account ID, enables the Weixin channel,
-// and best-effort restarts the gateway when it is currently running.
-func (h *Handler) saveWeixinBinding(token, accountID string) error {
+func (h *Handler) pollWeixinFlow(ctx context.Context, flowID string) (*weixinFlow, bool) {
+	// The core can persist a confirmed binding during a poll. Hold the same
+	// lock as the dashboard's config writers until that save has returned.
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+
+	flow, ok := h.getWeixinFlow(flowID)
+	if !ok || (flow.Status != weixinStatusWait && flow.Status != weixinStatusScanned) {
+		return flow, false
+	}
+
+	pollCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	reply, err := h.requestWeixinCore(pollCtx, weixinCoreRequest{Action: "poll", State: flow.CoreState})
+	cancel()
+	if err != nil {
+		// Preserve the continuation for the next browser poll.
+		return flow, false
+	}
+	h.updateWeixinFlow(flowID, reply)
+	flow, _ = h.getWeixinFlow(flowID)
+	if flow == nil || flow.Status != weixinStatusConfirmed {
+		return flow, false
+	}
+	if reply.Restart {
+		return flow, true
+	}
+
+	reloadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	if h.gatewayPIDForConfigReload(reloadCtx) == nil {
+		return flow, false
+	}
 	cfg, err := config.LoadConfig(h.configPath)
 	if err != nil {
-		return fmt.Errorf("load config: %w", err)
+		return flow, true
 	}
-
-	bc := cfg.Channels.Get(config.ChannelWeixin)
-	if bc == nil {
-		bc = &config.Channel{Type: config.ChannelWeixin}
-		cfg.Channels[config.ChannelWeixin] = bc
-	}
-	bc.Enabled = true
-
-	var weixinCfg config.WeixinSettings
-	if err := bc.Decode(&weixinCfg); err != nil {
-		logger.ErrorCF("weixin", "failed to decode weixin settings", map[string]any{
-			"error": err.Error(),
-		})
-		return fmt.Errorf("decode weixin settings: %w", err)
-	}
-	weixinCfg.Token = *config.NewSecureString(token)
-	if accountID != "" {
-		weixinCfg.AccountID = accountID
-	}
-
-	if err := config.SaveConfig(h.configPath, cfg); err != nil {
-		return err
-	}
-
-	status := h.gatewayStatusData(context.Background())
-	gatewayStatus, _ := status["gateway_status"].(string)
-	if gatewayStatus != "running" {
-		return nil
-	}
-
-	if _, err := h.RestartGateway(); err != nil {
-		logger.ErrorCF("weixin", "failed to restart gateway after saving binding", map[string]any{
-			"error": err.Error(),
-		})
-	}
-	return nil
+	return flow, h.reloadGatewayAfterConfigSave(reloadCtx, cfg) != nil
 }
 
 // generateQRDataURI encodes content as a QR code PNG and returns a data URI.
@@ -288,33 +212,28 @@ func (h *Handler) getWeixinFlow(flowID string) (*weixinFlow, bool) {
 	return &cp, true
 }
 
-func (h *Handler) updateWeixinFlowStatus(flowID, status string) {
+func (h *Handler) updateWeixinFlow(flowID string, reply weixinCoreReply) {
 	h.weixinMu.Lock()
 	defer h.weixinMu.Unlock()
-	if flow, ok := h.weixinFlows[flowID]; ok {
-		flow.Status = status
-		flow.UpdatedAt = time.Now()
+	flow := h.weixinFlows[flowID]
+	if flow == nil {
+		return
 	}
-}
-
-func (h *Handler) setWeixinFlowConfirmed(flowID, accountID string) {
-	h.weixinMu.Lock()
-	defer h.weixinMu.Unlock()
-	if flow, ok := h.weixinFlows[flowID]; ok {
-		flow.Status = weixinStatusConfirmed
-		flow.AccountID = accountID
-		flow.UpdatedAt = time.Now()
+	switch reply.Status {
+	case weixinStatusWait, weixinStatusScanned:
+		if len(reply.State) == 0 {
+			return
+		}
+		flow.CoreState = reply.State
+	case weixinStatusConfirmed, weixinStatusExpired, weixinStatusError:
+		flow.CoreState = nil
+		flow.AccountID = reply.AccountID
+		flow.Error = reply.Error
+	default:
+		return
 	}
-}
-
-func (h *Handler) setWeixinFlowError(flowID, errMsg string) {
-	h.weixinMu.Lock()
-	defer h.weixinMu.Unlock()
-	if flow, ok := h.weixinFlows[flowID]; ok {
-		flow.Status = weixinStatusError
-		flow.Error = errMsg
-		flow.UpdatedAt = time.Now()
-	}
+	flow.Status = reply.Status
+	flow.UpdatedAt = time.Now()
 }
 
 func (h *Handler) gcWeixinFlowsLocked(now time.Time) {
@@ -322,6 +241,7 @@ func (h *Handler) gcWeixinFlowsLocked(now time.Time) {
 		if flow.Status == weixinStatusWait || flow.Status == weixinStatusScanned {
 			if !flow.ExpiresAt.IsZero() && now.After(flow.ExpiresAt) {
 				flow.Status = weixinStatusExpired
+				flow.CoreState = nil
 				flow.UpdatedAt = now
 			}
 		}

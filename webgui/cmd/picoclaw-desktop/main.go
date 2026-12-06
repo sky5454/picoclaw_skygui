@@ -40,8 +40,10 @@ func main() {
 		if opts.home != "" {
 			err = os.Setenv(config.EnvHome, opts.home)
 		}
-		if opts.tempDir != "" {
-			err = errors.Join(err, os.Setenv("TEMP", opts.tempDir), os.Setenv("TMP", opts.tempDir))
+		if err == nil && opts.tempDir != "" {
+			if err = os.MkdirAll(opts.tempDir, 0o700); err == nil {
+				err = errors.Join(os.Setenv("TEMP", opts.tempDir), os.Setenv("TMP", opts.tempDir))
+			}
 		}
 	}
 	if err == nil {
@@ -67,11 +69,15 @@ func portableInstallPaths(executable, explicitHome, explicitConfig string) (data
 	}
 	root := filepath.Dir(bin)
 	dataHome = filepath.Join(root, "data")
+	tempDir = filepath.Join(root, "cache", "tmp")
+	// A paired installation remains portable when its profile or cache is reset.
+	if info, err := os.Stat(filepath.Join(bin, "picoclaw.exe")); err == nil && info.Mode().IsRegular() {
+		return dataHome, tempDir
+	}
 	data, err := os.Stat(dataHome)
 	if err != nil || !data.IsDir() {
 		return "", ""
 	}
-	tempDir = filepath.Join(root, "cache", "tmp")
 	cache, err := os.Stat(tempDir)
 	if err != nil || !cache.IsDir() {
 		return "", ""

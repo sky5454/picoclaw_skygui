@@ -37,6 +37,13 @@ func TestPortableInstallPathPrecedence(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(noData, "cache", "tmp"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	reset := t.TempDir()
+	if err := os.Mkdir(filepath.Join(reset, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(reset, "bin", "picoclaw.exe"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	fresh := t.TempDir()
 	freshData := filepath.Join(fresh, "data")
 	freshTemp := filepath.Join(fresh, "cache", "tmp")
@@ -54,6 +61,7 @@ func TestPortableInstallPathPrecedence(t *testing.T) {
 		{name: "outside bin directory", executable: filepath.Join(root, "picoclaw-desktop.exe")},
 		{name: "no installation cache", executable: filepath.Join(incomplete, "bin", "picoclaw-desktop.exe")},
 		{name: "no installation data directory", executable: filepath.Join(noData, "bin", "picoclaw-desktop.exe")},
+		{name: "paired installation after profile and cache reset", executable: filepath.Join(reset, "bin", "picoclaw-desktop.exe"), wantHome: filepath.Join(reset, "data"), wantTemp: filepath.Join(reset, "cache", "tmp")},
 		{name: "fresh installation without config", executable: filepath.Join(fresh, "bin", "picoclaw-desktop.exe"), wantHome: freshData, wantTemp: freshTemp},
 	}
 	for _, test := range tests {

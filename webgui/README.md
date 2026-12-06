@@ -72,7 +72,7 @@ $env:PICOCLAW_HOME = 'I:\PicoClaw\data'
 
 ## 本机工作台 Shell
 
-在「工具」的命令执行设置中开启「允许本机工作台执行命令」。默认关闭。桌面窗口和直接登录本机回环地址的浏览器共用这个开关。保存后网关重新加载权限。远程渠道使用独立的 `allow_remote` 配置。命令审批与工作目录限制继续作用于本机请求。Vite 开发代理转发的请求按代理来源处理，验证本机权限请访问实际后端地址。
+在「通用配置」（`/config`）的命令执行设置中开启「允许本机工作台执行命令」。默认关闭。桌面窗口和直接登录本机回环地址的浏览器共用这个开关。保存后网关重新加载权限。远程渠道使用独立的 `allow_remote` 配置。命令审批与工作目录限制继续作用于本机请求。Vite 开发代理转发的请求按代理来源处理，验证本机权限请访问实际后端地址。
 
 ![本机工作台允许执行命令，远程权限关闭，使用演示配置](../docs/screenshots/local-exec-settings.png)
 
@@ -90,7 +90,7 @@ GUI 重构以本仓库 `main` 的 `v0.1.4` 快照为起点。`webgui` 使用独�
 
 本次移植自 [sky5454/picoclaw_afj 的 3d6142cf89d1](https://github.com/sky5454/picoclaw_afj/tree/3d6142cf89d1e04692f35c82d651d15d511b4d76/web)。引擎沿用原 Go 模块名 `github.com/sipeed/picoclaw`，本模块在 [go.mod](go.mod) 中将它固定到个人 fork。标准模块依赖和校验和使单独检出 GUI 仓库即可编译。
 
-引擎 fork 同步 [afjcjsbx/picoclaw](https://github.com/afjcjsbx/picoclaw) 后，更新 `go.mod` 中引擎的 `require` 和 `replace` 版本，并核对引擎依赖的替换项。按上次移植提交对比 `web/backend` 和 `web/frontend`，选择适用改动，运行 `go mod tidy` 后重新构建。
+引擎 fork 同步上游后，将 GUI 的 `require` 和 `replace` 固定到已验证的 Core 提交，核对其依赖替换项并运行 `go mod tidy`。上游 Launcher 的功能修复通过对比上次移植基线选择性移入本仓库。Core 分支的历史实现位于 `bak/legacy-launcher/`。[引擎上游](https://github.com/afjcjsbx/picoclaw)
 
 在 `webgui` 中运行 Go 测试，在 `webgui/frontend` 中运行页面测试。
 

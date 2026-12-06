@@ -6,21 +6,23 @@
 
 ### 目标与起点
 
-用户提交一次工程需求后，可以切走，再回来查看 Agent 写了哪些文件、运行了哪些命令、哪里出错、怎样修复，以及测试是否通过。以浏览器中的真实任务作为首个交付，后续 Wails v3 桌面窗口复用同一前端。界面重新设计，现有 Launcher 供功能对照。开发文档仅维护简体中文和英文，两个版本同步更新。
+用户提交一次工程需求后，可以切走，再回来查看 Agent 写了哪些文件、运行了哪些命令、哪里出错、怎样修复，以及测试是否通过。Wails v3 桌面窗口和浏览器已共用同一前端和 Go 后端。历史 Launcher 的源码用于上游差异对照。开发文档仅维护简体中文和英文，两个版本同步更新。
 
 顶栏的太阳或月亮按钮单击切换日夜，「更多」里的「跟随系统外观」恢复系统偏好。前端把 Design Lab 调色板转换为完整的 OKLCH 色值，应用样式使用语义变量。
 
-本地工作台支持热更新，开发代理将 API、媒体与 WebSocket 转给现有 Launcher。Vue 3 与 Arco 提供工作台外壳。会话和管理路由暂沿用 React、TanStack Router 与 Jotai，保留同一套鉴权、会话控制器和表单。Go 发行构建通过同一来源提供网页和接口。[本地工作台](http://127.0.0.1:5179/) · [现有 Launcher](http://127.0.0.1:18800/)
+本地工作台支持热更新，开发代理将 API、媒体与 WebSocket 转给 WebGUI 后端。Vue 3 与 Arco 提供工作台外壳。会话和管理路由暂沿用 React、TanStack Router 与 Jotai，保留同一套鉴权、会话控制器和表单。Go 发行构建通过同一来源提供网页和接口。[本地工作台](http://127.0.0.1:5179/) · [WebGUI 后端](http://127.0.0.1:18800/)
 
 先读 [WebGUI 构建与宿主说明](../webgui/README.md)、[前端嵌入入口](../webgui/frontend/bundle.go)、[现有依赖](../webgui/frontend/package.json) 和 [聊天协议处理](../webgui/frontend/src/features/chat/protocol.ts)。后续里程碑按模块推进。
 
-| 本地入口 | 使用的 Launcher 功能 |
+| 本地入口 | 工作台功能 |
 | --- | --- |
 | 工作区 | 对话、历史搜索、分组分屏、附件、语音、审批和工具输出。右栏可打开工作区文件、关联会话、Agent 活动及已有网页工具结果。 |
 | 模型 | 模型与凭据两页。模型选择继续使用 Launcher 配置。 |
 | 工具与智能体 | Hub、技能、工具、子代理、MCP 和定时任务。 |
 | 渠道 | 从渠道目录读取可用条目。微信 iLink 与飞书保留各自的绑定或配置流程。 |
 | 通用 | 可视化设置、原始配置和服务日志。网关操作、语言、外观和退出位于顶栏。 |
+
+后续改动涉及任务控制、工程会话组件或 MCP 扩展时，参见 [Agent 迭代指南](agent-iteration-guide.md#中文)。
 
 ### 技术选型与模块边界
 
@@ -64,21 +66,23 @@
 
 ### Goal and starting point
 
-Submit one engineering request, leave the session, and return to see which files the agent wrote, what it ran, what failed, how it recovered, and whether the tests passed. Deliver the real browser workflow first. A later Wails v3 desktop host will reuse the same frontend. Redesign the interface and keep the existing Launcher as a functional reference. Maintain developer documentation in Simplified Chinese and English only, updating both together.
+Submit one engineering request, leave the session, and return to see which files the agent wrote, what it ran, what failed, how it recovered, and whether the tests passed. The Wails v3 desktop window and the browser now use one frontend and one Go backend. The historical launcher remains a reference for comparing upstream changes. Maintain developer documentation in Simplified Chinese and English only, updating both together.
 
 The toolbar switches directly between light and dark. Follow system appearance in More restores the system preference. The frontend imports a Design Lab palette, converts it to complete OKLCH colors and consumes its semantic variables.
 
-The local workbench supports hot reload and proxies the APIs, media and WebSockets to the existing Launcher. Vue 3 and Arco provide the shell. Chat and administration currently reuse the React routes, TanStack Router and Jotai to preserve authentication, the session controller and the existing forms. The Go distribution serves the assets and APIs from one origin. [Local workbench](http://127.0.0.1:5179/) · [Existing Launcher](http://127.0.0.1:18800/)
+The local workbench supports hot reload and proxies the APIs, media and WebSockets to the WebGUI backend. Vue 3 and Arco provide the shell. Chat and administration currently reuse the React routes, TanStack Router and Jotai to preserve authentication, the session controller and the existing forms. The Go distribution serves the assets and APIs from one origin. [Local workbench](http://127.0.0.1:5179/) · [WebGUI backend](http://127.0.0.1:18800/)
 
 Start with the [build and host guide](../webgui/README.md), [frontend embedding entry point](../webgui/frontend/bundle.go), [current dependencies](../webgui/frontend/package.json), and [chat protocol handler](../webgui/frontend/src/features/chat/protocol.ts). The milestones below guide further migration.
 
-| Local entry | Launcher features |
+| Local entry | Workbench features |
 | --- | --- |
 | Workspace | Chat, history search, groups and splits, attachments, voice, approvals, and tool output. The right pane opens workspace files, related conversations, agent activity, and captured web tool results. |
 | Models | Model and credential pages. Model selection uses the Launcher configuration. |
 | Tools and agents | Hub, skills, tools, subagents, MCP, and scheduled tasks. |
 | Channels | The channel catalog supplies the available entries. Weixin iLink and Feishu retain their own binding or configuration flows. |
 | General | Settings, raw configuration, and service logs. The toolbar provides gateway controls, language, appearance, and sign-out. |
+
+For changes to task control, engineering session components or MCP extensions, consult the [agent iteration guide](agent-iteration-guide.md#english).
 
 ### Stack and module boundaries
 

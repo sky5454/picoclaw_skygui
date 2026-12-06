@@ -74,7 +74,7 @@ The desktop window uses Wails native dialogs to select files and folders and cho
 
 ## Local workbench shell
 
-Enable local command execution in the Tools settings. It defaults to off and applies to the desktop window and authenticated browsers connecting directly to the loopback dashboard. Saving reloads the policy. Remote channels have a separate `allow_remote` setting. Existing command approval and workspace restrictions still apply. Use the backend address to verify local permissions, since the Vite development server forwards requests through a proxy.
+Enable local command execution on the configuration page (`/config`). It defaults to off and applies to the desktop window and authenticated browsers connecting directly to the loopback dashboard. Saving reloads the policy. Remote channels have a separate `allow_remote` setting. Existing command approval and workspace restrictions still apply. Use the backend address to verify local permissions, since the Vite development server forwards requests through a proxy.
 
 ![Local command execution enabled for the workbench with remote access disabled, using demo settings](../docs/screenshots/local-exec-settings.png)
 
@@ -92,7 +92,7 @@ The GUI rewrite began with the `v0.1.4` snapshot of this repository's `main` bra
 
 The launcher sources come from [sky5454/picoclaw_afj at 3d6142cf89d1](https://github.com/sky5454/picoclaw_afj/tree/3d6142cf89d1e04692f35c82d651d15d511b4d76/web). The engine retains the Go module name `github.com/sipeed/picoclaw`. This module pins it to the personal fork in [go.mod](go.mod). Module versions and checksums allow a standalone GUI checkout to build both binaries.
 
-After the engine fork syncs with [afjcjsbx/picoclaw](https://github.com/afjcjsbx/picoclaw), update the engine's `require` and `replace` versions, then compare dependency replacements. Diff `web/backend` and `web/frontend` against the last imported revision, select the applicable changes, run `go mod tidy`, and rebuild.
+After syncing the engine fork, pin the GUI module to the tested Core revision in both `require` and `replace`, review the dependency replacements and run `go mod tidy`. Compare upstream launcher fixes against the last imported revision before applying them in this repository. The Core branch preserves the old launcher under `bak/legacy-launcher/`. [Engine upstream](https://github.com/afjcjsbx/picoclaw)
 
 From `webgui`, run the Go and frontend suites with the following commands.
 

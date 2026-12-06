@@ -116,6 +116,7 @@ async function renderNavigation(
   const routeTree = root.addChildren([
     createRoute({ getParentRoute: () => root, path: "/" }),
     createRoute({ getParentRoute: () => root, path: "/channels/$name" }),
+    createRoute({ getParentRoute: () => root, path: "/conversations/$channel" }),
     createRoute({ getParentRoute: () => root, path: "/config" }),
     createRoute({ getParentRoute: () => root, path: "/config/raw" }),
     createRoute({ getParentRoute: () => root, path: "/logs" }),
@@ -135,24 +136,20 @@ async function renderNavigation(
 }
 
 describe("WorkbenchNavigation", () => {
-  it("checks workspace channel status without presenting external transcripts", async () => {
+  it("opens conversations and settings through separate workspace links", async () => {
     await renderNavigation()
 
     const wechat = await screen.findByRole("link", {
-      name: /WeChat.*Enabled in config/i,
+      name: "WeChat Conversations",
     })
-    expect(wechat).toHaveAttribute("href", "/channels/weixin")
-    expect(
-      screen.queryByText("Conversation history is unavailable here.", {
-        exact: false,
-      }),
-    ).toBeNull()
-    fireEvent.focus(wechat)
-    const context = await screen.findByRole("tooltip")
-    expect(context).toHaveTextContent(
-      "Conversation history is unavailable here.",
+    expect(wechat).toHaveAttribute("href", "/conversations/weixin")
+    await waitFor(() =>
+      expect(wechat).toHaveAccessibleDescription("Enabled in config"),
     )
-    expect(context).toHaveTextContent("Sender allowlist configured")
+    expect(screen.getByRole("link", { name: "WeChat Settings" })).toHaveAttribute(
+      "href",
+      "/channels/weixin",
+    )
     expect(screen.queryByRole("link", { name: "Deployment Chat" })).toBeNull()
     expect(screen.queryByText("synthetic-sender")).toBeNull()
     expect(

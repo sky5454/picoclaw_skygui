@@ -1,12 +1,8 @@
 import { Link } from "@tanstack/react-router"
+import { useId } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { WorkbenchNavigationScope } from "@/components/app-sidebar"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { WorkbenchIcon } from "@/components/workbench-icon"
 
 const settingsPages = {
@@ -58,6 +54,7 @@ export function WorkbenchSettingsNavigation({
   onNavigate: (origin: HTMLElement) => void
 }) {
   const { t } = useTranslation()
+  const channelStateId = useId()
 
   if (scope !== "workspace" && scope !== "channels") {
     return (
@@ -84,7 +81,7 @@ export function WorkbenchSettingsNavigation({
   const isWorkspace = scope === "workspace"
   return (
     <ul className="pc-navigation-list pc-navigation-settings">
-      {channelItems.map(({ name, title, enabled, hasAllowList }) => {
+      {channelItems.map(({ name, title, enabled }) => {
         const icon =
           name === "weixin" || name === "wecom"
             ? "wechat"
@@ -97,45 +94,65 @@ export function WorkbenchSettingsNavigation({
             : enabled
               ? t("workbenchNavigation.channelEnabled")
               : t("workbenchNavigation.channelDisabled")
-        const link = (
-          <Link
-            to="/channels/$name"
-            params={{ name }}
-            activeOptions={{ exact: true }}
-            className="pc-navigation-row"
-            data-workspace-channel={isWorkspace || undefined}
-            onClick={(event) => onNavigate(event.currentTarget)}
-            aria-current={
-              currentPath === `/channels/${name}` ? "page" : undefined
-            }
-          >
-            <WorkbenchIcon name={icon} />
-            <span className="pc-navigation-label">{title}</span>
-            {isWorkspace && (
-              <small className="pc-navigation-channel-state">
-                {configLabel}
-              </small>
-            )}
-          </Link>
-        )
+        if (name === "weixin" || name === "feishu") {
+          const settingsLabel = t("channelHistory.settings", { channel: title })
+          const stateId = isWorkspace ? `${channelStateId}-${name}` : undefined
+          return (
+            <li key={name} className="flex min-w-0 items-center gap-1">
+              <Link
+                to="/conversations/$channel"
+                params={{ channel: name }}
+                search={{ conversation: undefined }}
+                activeOptions={{ exact: true, includeSearch: false }}
+                className="pc-navigation-row"
+                aria-label={t("channelHistory.title", { channel: title })}
+                aria-describedby={stateId}
+                data-workspace-channel={isWorkspace || undefined}
+                onClick={(event) => onNavigate(event.currentTarget)}
+              >
+                <WorkbenchIcon name={icon} />
+                <span className="pc-navigation-label">{title}</span>
+                {isWorkspace && (
+                  <small id={stateId} className="pc-navigation-channel-state">
+                    {configLabel}
+                  </small>
+                )}
+              </Link>
+              <Link
+                to="/channels/$name"
+                params={{ name }}
+                activeOptions={{ exact: true }}
+                className="pc-navigation-icon-button aria-[current=page]:bg-accent shrink-0"
+                title={settingsLabel}
+                aria-label={settingsLabel}
+                onClick={(event) => onNavigate(event.currentTarget)}
+              >
+                <WorkbenchIcon name="tool" />
+              </Link>
+            </li>
+          )
+        }
         return (
           <li key={name}>
-            {isWorkspace ? (
-              <Tooltip delayDuration={450}>
-                <TooltipTrigger asChild>{link}</TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>
-                  {t("workbenchNavigation.noChannelSync")}
-                  {hasAllowList && (
-                    <>
-                      <br />
-                      {t("workbenchNavigation.channelAllowList")}
-                    </>
-                  )}
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              link
-            )}
+            <Link
+              to="/channels/$name"
+              params={{ name }}
+              activeOptions={{ exact: true }}
+              className="pc-navigation-row"
+              data-workspace-channel={isWorkspace || undefined}
+              onClick={(event) => onNavigate(event.currentTarget)}
+              aria-current={
+                currentPath === `/channels/${name}` ? "page" : undefined
+              }
+            >
+              <WorkbenchIcon name={icon} />
+              <span className="pc-navigation-label">{title}</span>
+              {isWorkspace && (
+                <small className="pc-navigation-channel-state">
+                  {configLabel}
+                </small>
+              )}
+            </Link>
           </li>
         )
       })}

@@ -56,6 +56,25 @@
     "config": "配置",
     "logs": "日志"
   },
+  "channelHistory": {
+    "title": "{{channel}}会话",
+    "settings": "{{channel}}设置",
+    "readOnly": "查看 PicoClaw 保存的消息。请在原应用中回复。",
+    "refresh": "刷新",
+    "unsupported": "此渠道无法查看会话历史。",
+    "loadError": "无法加载会话历史。请刷新重试。",
+    "loading": "正在加载会话…",
+    "disabled": "此渠道已停用，仍可查看已保存的会话。",
+    "empty": "此渠道暂无已保存的会话。",
+    "choose": "选择一个会话查看消息。",
+    "missingSelection": "保存的历史中已找不到该会话。",
+    "unknownPeer": "未命名会话",
+    "earlier": "加载更早的消息",
+    "attachment": "已记录附件。请在原应用中查看。",
+    "noMessages": "此会话暂无可查看的消息。",
+    "user": "收到的消息",
+    "assistant": "PicoClaw"
+  },
   "workbenchNavigation": {
     "label": "工作台导航",
     "updatedLabel": "更新于 {{time}}",

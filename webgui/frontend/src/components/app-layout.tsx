@@ -80,11 +80,14 @@ function WorkspaceFrame({ children }: { children: ReactNode }) {
     ),
   }
   const leaf = pathname.split("/").filter(Boolean).at(-1) || ""
-  const page =
-    scope === "workspace"
+  const page = pathname.startsWith("/conversations/")
+    ? t("channelHistory.title", {
+        channel: getChannelDisplayName({ name: leaf }, t),
+      })
+    : scope === "workspace"
       ? t("navigation.chat")
       : scope === "channels" && leaf !== "channels"
-        ? getChannelDisplayName({ name: leaf, display_name: "" }, t)
+        ? getChannelDisplayName({ name: leaf }, t)
         : leaf === "raw"
           ? t("workbenchNavigation.rawConfig")
           : t(`navigation.${leaf}`, { defaultValue: labels[scope] })

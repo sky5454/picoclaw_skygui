@@ -56,6 +56,25 @@
     "config": "Nastavení",
     "logs": "Logy"
   },
+  "channelHistory": {
+    "title": "Konverzace v kanálu {{channel}}",
+    "settings": "Nastavení kanálu {{channel}}",
+    "readOnly": "Zde jsou zprávy uložené v PicoClaw. Odpovídat lze v původní aplikaci.",
+    "refresh": "Obnovit",
+    "unsupported": "Historie konverzací pro tento kanál není k dispozici.",
+    "loadError": "Historii se nepodařilo načíst. Zkuste ji obnovit.",
+    "loading": "Načítají se konverzace…",
+    "disabled": "Tento kanál je vypnutý. Uložené konverzace jsou stále dostupné.",
+    "empty": "Tento kanál nemá uložené žádné konverzace.",
+    "choose": "Vyberte konverzaci, jejíž zprávy chcete zobrazit.",
+    "missingSelection": "Tato konverzace již není v uložené historii.",
+    "unknownPeer": "Nepojmenovaná konverzace",
+    "earlier": "Načíst starší zprávy",
+    "attachment": "Příloha byla zaznamenána. Zobrazíte ji v původní aplikaci.",
+    "noMessages": "V této konverzaci nejsou dostupné žádné zprávy.",
+    "user": "Příchozí zpráva",
+    "assistant": "PicoClaw"
+  },
   "workbenchNavigation": {
     "label": "Navigace pracoviště",
     "updatedLabel": "Aktualizováno {{time}}",

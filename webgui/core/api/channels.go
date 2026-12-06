@@ -47,6 +47,7 @@ type channelConfigResponse struct {
 func (h *Handler) registerChannelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/channels/catalog", h.handleListChannelCatalog)
 	mux.HandleFunc("GET /api/channels/{name}/config", h.handleGetChannelConfig)
+	h.registerChannelConversationRoutes(mux)
 }
 
 // handleListChannelCatalog returns the channels supported by backend.

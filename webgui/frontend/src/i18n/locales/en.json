@@ -56,6 +56,25 @@
     "config": "Config",
     "logs": "Logs"
   },
+  "channelHistory": {
+    "title": "{{channel}} Conversations",
+    "settings": "{{channel}} Settings",
+    "readOnly": "Read the messages PicoClaw saved. To reply, use the original app.",
+    "refresh": "Refresh",
+    "unsupported": "Conversation history is unavailable for this channel.",
+    "loadError": "Could not load this history. Refresh to try again.",
+    "loading": "Loading conversations…",
+    "disabled": "This channel is disabled. Any saved conversations are still available.",
+    "empty": "No saved conversations for this channel.",
+    "choose": "Choose a conversation to read its messages.",
+    "missingSelection": "That conversation is no longer in the saved history.",
+    "unknownPeer": "Unnamed conversation",
+    "earlier": "Load Earlier Messages",
+    "attachment": "Attachment recorded. Open the original app to view it.",
+    "noMessages": "No messages are available in this conversation.",
+    "user": "Incoming",
+    "assistant": "PicoClaw"
+  },
   "workbenchNavigation": {
     "label": "Workbench navigation",
     "updatedLabel": "Updated {{time}}",

@@ -448,6 +448,9 @@ func sessionRefFromMeta(meta memory.SessionMeta) (picoJSONLSessionRef, bool) {
 	if err := json.Unmarshal(meta.Scope, &scope); err != nil {
 		return picoJSONLSessionRef{}, false
 	}
+	if !strings.EqualFold(strings.TrimSpace(scope.Channel), "pico") {
+		return picoJSONLSessionRef{}, false
+	}
 	sessionID, ok := extractPicoSessionIDFromScope(scope)
 	if !ok {
 		if legacySessionID, ok := extractLegacyPicoSessionID(meta.Key); ok {
@@ -482,6 +485,11 @@ func (h *Handler) findPicoJSONLSessions(dir string) ([]picoJSONLSessionRef, erro
 		meta, err := h.readSessionMeta(metaPath, "")
 		if err != nil {
 			continue
+		}
+		// A persisted scope is authoritative even when it belongs to another
+		// channel. Only metadata-free opaque files can use the old fallback.
+		if len(meta.Scope) != 0 {
+			metaBackedBases[strings.TrimSuffix(name, ".meta.json")] = struct{}{}
 		}
 		ref, ok := sessionRefFromMeta(meta)
 		if !ok || ref.Key == "" || ref.ID == "" {

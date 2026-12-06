@@ -1,1 +1,3 @@
 /build/
+/cmd/picoclaw-desktop/rsrc_windows_*.syso
+/packaging/windows/sfx/rsrc_windows_*.syso

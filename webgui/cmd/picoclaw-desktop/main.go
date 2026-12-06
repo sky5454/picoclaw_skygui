@@ -14,7 +14,6 @@ import (
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sipeed/picoclaw/pkg/updater"
 	"github.com/sky5454/picoclaw_skygui/webgui/core"
 	"github.com/sky5454/picoclaw_skygui/webgui/core/startupprefs"
 	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
@@ -214,18 +213,4 @@ func runConsole(opts commandOptions) error {
 		}
 		return nil
 	})
-}
-
-func updateDesktop(releaseURL, binary string) error {
-	const defaultReleaseURL = "https://api.github.com/repos/sky5454/picoclaw_skygui/releases/latest"
-	const desktopBinary = "picoclaw-desktop"
-	switch binary {
-	case "", desktopBinary, "picoclaw-launcher": // Older dashboard clients may still send the former name.
-	default:
-		return errors.New("the desktop updater only updates PicoClaw Desktop")
-	}
-	if releaseURL == "" {
-		releaseURL = defaultReleaseURL
-	}
-	return updater.UpdateSelfFromRelease(releaseURL, "", "", desktopBinary)
 }

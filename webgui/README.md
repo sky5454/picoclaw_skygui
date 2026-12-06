@@ -1,5 +1,7 @@
 # PicoClaw WebGUI
 
+[English](README.en.md) · 简体中文
+
 `webgui/core` 是可嵌入的 Go 服务。浏览器启动器和未来的桌面窗口可以共用管理 API、面板登录、会话、WebSocket 代理和网关生命周期。聊天和工具执行由同目录的 `picoclaw.exe gateway` 提供。
 
 | 目录 | 职责 |

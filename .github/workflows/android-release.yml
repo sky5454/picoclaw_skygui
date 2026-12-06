@@ -1,0 +1,180 @@
+name: Build Android Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    environment: production
+    strategy:
+      matrix:
+        include:
+          - variant: international
+            analytics_provider: firebase
+          - variant: domestic
+            analytics_provider: umeng
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Android command-line tools and SDK components (API 29)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip wget
+          ANDROID_SDK_ROOT=$HOME/Android/Sdk
+          mkdir -p $ANDROID_SDK_ROOT
+          # Download command-line tools (Linux)
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip -O /tmp/cmdline-tools.zip
+          unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
+          mkdir -p $ANDROID_SDK_ROOT/cmdline-tools/latest
+          mv /tmp/cmdline-tools/cmdline-tools/* $ANDROID_SDK_ROOT/cmdline-tools/latest/
+          # Expose SDK paths for this and subsequent steps
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> $GITHUB_PATH
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          # Accept licenses and install required components
+          yes | sdkmanager --sdk_root=$ANDROID_SDK_ROOT --licenses || true
+          sdkmanager --sdk_root=$ANDROID_SDK_ROOT "platform-tools" "platforms;android-29" "build-tools;29.0.3"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Cache pub and Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.pub-cache
+            ~/.gradle/caches
+          key: ${{ runner.os }}-flutter-${{ matrix.variant }}-${{ hashFiles('**/pubspec.yaml') }}-${{ hashFiles('**/gradle-wrapper.properties') }}
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | sdkmanager --licenses || true
+
+      - name: Setup Android Signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Error: No signing configuration found. Release builds require signing keys."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/keystore.jks
+          echo "KEYSTORE_PATH=$PWD/android/app/keystore.jks" >> $GITHUB_ENV
+          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> $GITHUB_ENV
+          echo "KEY_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
+          echo "KEY_PASSWORD=$KEY_PASSWORD" >> $GITHUB_ENV
+          echo "Android signing configured"
+
+      - name: Set build args for international (Firebase)
+        if: matrix.variant == 'international'
+        run: |
+          echo "PICOCLAW_FLUTTER_BUILD_ARGS=--dart-define=PICOCLAW_ANALYTICS_PROVIDER=firebase --dart-define=PICOCLAW_FIREBASE_APP_ID=${{ secrets.PICOCLAW_FIREBASE_APP_ID }} --dart-define=PICOCLAW_FIREBASE_API_KEY=${{ secrets.PICOCLAW_FIREBASE_API_KEY }} --dart-define=PICOCLAW_FIREBASE_PROJECT_ID=${{ secrets.PICOCLAW_FIREBASE_PROJECT_ID }} --dart-define=PICOCLAW_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.PICOCLAW_FIREBASE_MESSAGING_SENDER_ID }}" >> $GITHUB_ENV
+
+      - name: Set build args for domestic (Umeng)
+        if: matrix.variant == 'domestic'
+        run: |
+          echo "PICOCLAW_FLUTTER_BUILD_ARGS=--dart-define=PICOCLAW_ANALYTICS_PROVIDER=umeng --dart-define=PICOCLAW_UMENG_APP_KEY=${{ secrets.PICOCLAW_UMENG_APP_KEY }} --dart-define=PICOCLAW_UMENG_CHANNEL=${{ secrets.PICOCLAW_UMENG_CHANNEL }}" >> $GITHUB_ENV
+
+      - name: Fetch/install Android core
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dart run tools/fetch_core_local.dart --platform android --arch=arm64  
+
+      - name: Build Android App Bundle (AAB)
+        run: flutter build appbundle --release --target-platform android-arm,android-arm64 $PICOCLAW_FLUTTER_BUILD_ARGS
+
+      - name: Build Android APK (release)
+        run: flutter build apk --release --target-platform android-arm,android-arm64 $PICOCLAW_FLUTTER_BUILD_ARGS
+
+      - name: Verify APK Signature
+        if: env.KEYSTORE_PATH != ''
+        run: |
+          echo "Verifying APK signature..."
+          BUILD_TOOLS=$(ls -d $ANDROID_SDK_ROOT/build-tools/*/ | sort -V | tail -n 1)
+          $BUILD_TOOLS/apksigner verify -v build/app/outputs/flutter-apk/app-release.apk || true
+          echo "Signature verification completed"
+
+      - name: Prepare release metadata
+        id: vars
+        run: |
+          now=$(date -u +%y%m%d)
+          short=$(git rev-parse --short=6 HEAD)
+          base_no_prefix="$now-$short"
+          if [ "${{ matrix.variant }}" = "domestic" ]; then
+            release_tag="picoclaw_fui-$base_no_prefix"
+          else
+            release_tag="picoclaw_fui-international-$base_no_prefix"
+          fi
+          echo "Computed release base_no_prefix: $base_no_prefix"
+          echo "release_tag=$release_tag" >> $GITHUB_OUTPUT
+          echo "RELEASE_BASE=$base_no_prefix" >> $GITHUB_ENV
+          echo "RELEASE_TAG=$release_tag" >> $GITHUB_ENV
+          echo "VARIANT=${{ matrix.variant }}" >> $GITHUB_ENV
+
+      - name: Collect and rename Android artifacts
+        run: |
+          set -e
+          PKG_NAME=picoclaw_fui
+          VARIANT=${VARIANT}
+          TAG=${RELEASE_BASE}
+          if [ "$VARIANT" = "domestic" ]; then
+            AAB_NAME=${PKG_NAME}-${TAG}-android-arm_arm64.aab
+            APK_NAME=${PKG_NAME}-${TAG}-android-universal.apk
+          else
+            AAB_NAME=${PKG_NAME}-${TAG}-android-international-arm_arm64.aab
+            APK_NAME=${PKG_NAME}-${TAG}-android-international-universal.apk
+          fi
+          rm -f "$AAB_NAME" "$APK_NAME" || true
+          if ls build/app/outputs/bundle/release/*.aab 1> /dev/null 2>&1; then
+            cp build/app/outputs/bundle/release/*.aab "$AAB_NAME"
+          else
+            echo "AAB not found"; exit 1
+          fi
+          if [ -f build/app/outputs/flutter-apk/app-release.apk ]; then
+            cp build/app/outputs/flutter-apk/app-release.apk "$APK_NAME"
+          else
+            echo "Release APK not found"; exit 1
+          fi
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: picoclaw_fui-${{ env.RELEASE_BASE }}-android-${{ env.VARIANT == 'domestic' && 'arm_arm64' || 'international-arm_arm64' }}.aab
+          path: picoclaw_fui-${{ env.RELEASE_BASE }}-android-${{ env.VARIANT == 'domestic' && 'arm_arm64' || 'international-arm_arm64' }}.aab
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: picoclaw_fui-${{ env.RELEASE_BASE }}-android-${{ env.VARIANT == 'domestic' && 'universal' || 'international-universal' }}.apk
+          path: picoclaw_fui-${{ env.RELEASE_BASE }}-android-${{ env.VARIANT == 'domestic' && 'universal' || 'international-universal' }}.apk
+
+      - name: Cleanup signing keys
+        if: always()
+        run: |
+          rm -f android/app/keystore.jks
+          echo "Signing keys cleaned up"

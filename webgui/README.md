@@ -49,6 +49,10 @@ func runWindow(showAndWait func(string) error) error {
 
 `LaunchURL` 可能携带一次性本地登录凭据，应直接传入窗口。展示普通地址时使用 `URL`。宿主也可传入自己的 `fs.FS`，或省略 `Frontend` 只使用服务。关闭服务会释放监听端口并回收它启动的网关，接管已运行网关时由原宿主管理退出。程序更新由宿主提供 `Options.UpdateSelf` 回调。
 
+## WebGUI 分支起点
+
+GUI 重构以本仓库 `main` 的 `v0.1.4` 快照为起点。`webgui` 使用独立的 Git 历史，首个提交保留了该快照的文件，并加入可嵌入的 Web Launcher。原始基线见 [main 提交 d689c94c1b67f625f70ec4111a9aa3f01be9cbb3](https://github.com/sky5454/picoclaw_skygui/commit/d689c94c1b67f625f70ec4111a9aa3f01be9cbb3)。
+
 ## 跟进引擎更新
 
 本次移植自 [sky5454/picoclaw_afj 的 3d6142cf89d1](https://github.com/sky5454/picoclaw_afj/tree/3d6142cf89d1e04692f35c82d651d15d511b4d76/web)。引擎沿用原 Go 模块名 `github.com/sipeed/picoclaw`，本模块在 [go.mod](go.mod) 中将它固定到个人 fork。标准模块依赖和校验和使单独检出 GUI 仓库即可编译。

@@ -49,6 +49,10 @@ func runWindow(showAndWait func(string) error) error {
 
 `LaunchURL` can contain a single-use login credential. Pass it directly to the local view. Use `URL` when displaying the ordinary address. A host can supply its own `fs.FS` or omit `Frontend` for API-only use. Closing the service releases its listeners and reaps a gateway it started. An externally started gateway remains under its original owner's control. A host that supports executable updates supplies `Options.UpdateSelf`.
 
+## WebGUI branch origin
+
+The GUI rewrite began with the `v0.1.4` snapshot of this repository's `main` branch. The `webgui` branch has its own Git history. Its root commit preserves the files from that snapshot and adds the embeddable Web Launcher. See the [original main commit d689c94c1b67f625f70ec4111a9aa3f01be9cbb3](https://github.com/sky5454/picoclaw_skygui/commit/d689c94c1b67f625f70ec4111a9aa3f01be9cbb3).
+
 ## Track engine changes
 
 The launcher sources come from [sky5454/picoclaw_afj at 3d6142cf89d1](https://github.com/sky5454/picoclaw_afj/tree/3d6142cf89d1e04692f35c82d651d15d511b4d76/web). The engine retains the Go module name `github.com/sipeed/picoclaw`. This module pins it to the personal fork in [go.mod](go.mod). Module versions and checksums allow a standalone GUI checkout to build both binaries.

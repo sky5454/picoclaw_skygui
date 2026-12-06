@@ -6,7 +6,7 @@ tool github.com/sipeed/picoclaw/cmd/picoclaw
 
 require (
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
-	github.com/sipeed/picoclaw v0.5.8-0.20261206133241-d352c9f3e2c7
+	github.com/sipeed/picoclaw v0.5.8-0.20261206133715-52dd6cbd5476
 	github.com/stretchr/testify v1.12.1
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/crypto v0.59.0
@@ -162,7 +162,7 @@ require (
 	mvdan.cc/sh/v3 v3.14.1 // indirect
 )
 
-replace github.com/sipeed/picoclaw => github.com/sky5454/picoclaw_afj v0.5.8-0.20261206133241-d352c9f3e2c7
+replace github.com/sipeed/picoclaw => github.com/sky5454/picoclaw_afj v0.5.8-0.20261206133715-52dd6cbd5476
 
 // The engine fork uses these two protocol fixes. Go applies replacements only from the main module.
 replace github.com/bwmarrin/discordgo => github.com/yeongaori/discordgo-fork v0.0.0-20260929102729-a10ba9c7ec13

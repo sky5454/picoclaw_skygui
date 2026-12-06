@@ -10,6 +10,7 @@ import {
 } from "./state"
 
 beforeEach(() => {
+  sessionStorage.clear()
   localStorage.clear()
 })
 
@@ -22,11 +23,17 @@ describe("stored session id", () => {
     writeStoredSessionId("session-1")
     expect(readStoredSessionId()).toBe("session-1")
 
-    localStorage.setItem("picoclaw:last-session-id", "  session-2  ")
+    sessionStorage.setItem("picoclaw:last-session-id", "  session-2  ")
     expect(readStoredSessionId()).toBe("session-2")
 
     writeStoredSessionId("")
     expect(readStoredSessionId()).toBe("")
+  })
+
+  it("ignores a cross-tab session ID left in local storage", () => {
+    localStorage.setItem("picoclaw:last-session-id", "another-tab")
+    expect(readStoredSessionId()).toBe("")
+    expect(getInitialActiveSessionId()).not.toBe("another-tab")
   })
 
   it("clears the stored id explicitly", () => {

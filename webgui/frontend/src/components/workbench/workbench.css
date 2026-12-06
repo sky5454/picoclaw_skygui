@@ -1,0 +1,444 @@
+:root {
+  --pc-appbar-height: 60px;
+  --pc-mode-rail: 54px;
+  --pc-nav-width: 232px;
+  --pc-workbench-nav-min: 192px;
+  --pc-workbench-nav-max: min(420px, 36vw);
+  --pc-nav-mode: docked;
+}
+
+body {
+  --pc-surface: var(--color-bg-2);
+  --pc-canvas: var(--color-bg-1);
+  --pc-ink: var(--color-text-1);
+  --pc-body: var(--color-text-2);
+  --pc-note: color-mix(in oklch, var(--color-text-2) 64%, var(--color-text-3));
+  --pc-line: var(--color-border-2);
+  --pc-hover: var(--color-fill-1);
+  --pc-picked: var(--color-fill-2);
+  --pc-blue: var(--primary-6);
+  --background: var(--pc-surface);
+  --conversation-background: var(--pc-surface);
+  --foreground: var(--pc-ink);
+  --card: var(--pc-surface);
+  --card-foreground: var(--pc-ink);
+  --popover: var(--color-bg-popup);
+  --popover-foreground: var(--pc-ink);
+  --primary: var(--primary-6);
+  --primary-foreground: var(--color-white);
+  --secondary: var(--color-fill-2);
+  --secondary-foreground: var(--pc-ink);
+  --muted: var(--pc-hover);
+  --muted-foreground: var(--pc-body);
+  --accent: var(--pc-picked);
+  --accent-foreground: var(--pc-ink);
+  --border: var(--pc-line);
+  --input: var(--color-border-3);
+  --ring: var(--pc-blue);
+  --brand: var(--pc-blue);
+  --brand-hover: var(--primary-5);
+  --brand-foreground: var(--color-white);
+  --send: var(--pc-blue);
+  --send-hover: var(--primary-5);
+  --send-foreground: var(--color-white);
+  --destructive: var(--danger-6);
+  --radius: 0.375rem;
+  --sidebar: var(--pc-surface);
+  --sidebar-foreground: var(--pc-ink);
+  --sidebar-accent: var(--pc-hover);
+  --sidebar-border: var(--pc-line);
+}
+
+.pc-shell-root {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.pc-workbench {
+  display: grid;
+  grid-template-rows: var(--pc-appbar-height) minmax(0, 1fr);
+  block-size: 100%;
+  color: var(--pc-ink);
+  background: var(--color-fill-2);
+}
+.pc-appbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 20px;
+  background: var(--pc-surface);
+  border-block-end: 1px solid var(--pc-line);
+}
+.pc-brand,
+.pc-mode,
+.pc-reveal-nav {
+  border: 0;
+  background: transparent;
+  color: var(--pc-body);
+  cursor: pointer;
+}
+.pc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  flex: none;
+}
+.pc-mascot {
+  inline-size: 34px;
+  block-size: 34px;
+  object-fit: contain;
+}
+.pc-wordmark {
+  display: inline-block;
+  position: relative;
+}
+.pc-wordmark img {
+  display: block;
+  inline-size: 104px;
+  block-size: auto;
+}
+body[arco-theme="dark"] .pc-wordmark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  mask: url("/picoclaw-wordmark.png") center / contain no-repeat;
+  clip-path: inset(0 55% 0 0);
+  background: oklch(70% 0.082 248.89);
+}
+.pc-shell-body {
+  display: grid;
+  position: relative;
+  grid-template-columns:
+    var(--pc-mode-rail) clamp(
+      var(--pc-workbench-nav-min),
+      var(--pc-nav-width),
+      var(--pc-workbench-nav-max)
+    )
+    minmax(0, 1fr);
+  min-block-size: 0;
+}
+.pc-workbench[data-nav-open="false"] .pc-shell-body {
+  grid-template-columns: var(--pc-mode-rail) 0 minmax(0, 1fr);
+}
+.pc-rail,
+.pc-nav-slot {
+  min-block-size: 0;
+  min-inline-size: 0;
+  background: var(--pc-surface);
+  border-inline-end: 1px solid var(--pc-line);
+}
+.pc-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding-block: 8px 12px;
+  overflow-y: auto;
+}
+.pc-mode {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 42px;
+  block-size: 42px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+.pc-mode-first-config {
+  margin-block-start: auto;
+}
+.pc-mode:hover,
+.pc-reveal-nav:hover {
+  background: var(--pc-hover);
+}
+.pc-mode:hover {
+  border-color: var(--color-border-2);
+}
+.pc-mode[aria-current="page"] {
+  border-color: color-mix(in oklch, var(--pc-blue) 28%, var(--pc-surface));
+  color: var(--pc-blue);
+  background: var(--color-primary-light-1);
+}
+.pc-icon {
+  display: inline-block;
+  inline-size: 1em;
+  block-size: 1em;
+  flex: none;
+  vertical-align: -0.125em;
+}
+.pc-mode .pc-icon {
+  inline-size: 23px;
+  block-size: 23px;
+}
+.pc-nav-slot {
+  position: relative;
+}
+.pc-workbench[data-nav-open="false"] .pc-nav-slot {
+  visibility: hidden;
+  overflow: hidden;
+}
+.pc-document {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0 clamp(10px, 1.1vw, 20px) clamp(10px, 1.1vw, 20px);
+}
+.pc-location {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+  margin-inline-start: clamp(0rem, 1vw, 1rem);
+  color: var(--pc-note);
+  font-size: 0.75rem;
+}
+.pc-location-path,
+.pc-location-parent {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.pc-location-path {
+  min-inline-size: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pc-location-path [aria-current] {
+  color: var(--pc-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-reveal-nav {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 4px;
+}
+.pc-main-slot {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: auto;
+  background: var(--pc-surface);
+  border-radius: 4px;
+}
+.pc-workbench[data-scope="workspace"] .pc-document {
+  padding: 0;
+  background: var(--pc-surface);
+}
+.pc-workbench[data-scope="workspace"] .pc-nav-slot {
+  border-inline-end: 0;
+}
+.pc-workbench[data-scope="workspace"] .pc-main-slot {
+  overflow: hidden;
+  border-radius: 0;
+}
+.pc-main-slot > .pc-chat-workspace {
+  flex: 1;
+}
+.pc-skip {
+  position: absolute;
+  z-index: 60;
+  inset: 4px auto auto 8px;
+  translate: 0 -200%;
+  padding: 8px 12px;
+  background: var(--pc-surface);
+  color: var(--pc-blue);
+}
+.pc-skip:focus {
+  translate: none;
+}
+.pc-workbench :where(button, a, [role="separator"]):focus-visible {
+  outline: 2px solid var(--pc-blue);
+  outline-offset: -2px;
+}
+.pc-nav-scrim {
+  display: none;
+}
+@media (max-width: 47.99rem) {
+  :root {
+    --pc-nav-mode: overlay;
+    --pc-workbench-nav-max: calc(100vw - var(--pc-mode-rail) - 32px);
+  }
+  .pc-shell-body,
+  .pc-workbench[data-nav-open="false"] .pc-shell-body {
+    grid-template-columns: var(--pc-mode-rail) minmax(0, 1fr);
+  }
+  .pc-nav-slot {
+    position: absolute;
+    z-index: 31;
+    inset-block: 0;
+    inset-inline-start: var(--pc-mode-rail);
+    inline-size: clamp(
+      var(--pc-workbench-nav-min),
+      var(--pc-nav-width),
+      var(--pc-workbench-nav-max)
+    );
+  }
+  .pc-nav-scrim {
+    display: block;
+    position: absolute;
+    z-index: 30;
+    inset: 0 0 0 var(--pc-mode-rail);
+    border: 0;
+    background: oklch(10% 0 none / 20%);
+  }
+  .pc-document {
+    padding: 0;
+  }
+  .pc-location {
+    margin-inline-start: 0;
+  }
+  .pc-appbar {
+    padding-inline: 10px;
+    gap: 4px;
+  }
+}
+@media (max-width: 34rem) {
+  .pc-wordmark {
+    display: none;
+  }
+  .pc-location-parent {
+    display: none;
+  }
+}
+
+.pc-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pc-toolbar > .pc-toolbar-item {
+  display: flex;
+  align-items: center;
+  padding-inline: 10px;
+}
+
+.pc-toolbar > .pc-toolbar-item:last-child {
+  padding-inline-end: 0;
+}
+
+.pc-toolbar .pc-toolbar-button {
+  border-color: var(--color-border-3);
+  color: var(--color-text-1);
+}
+
+.pc-toolbar .pc-toolbar-button:hover,
+.pc-toolbar .pc-toolbar-button[aria-expanded="true"] {
+  background: var(--color-fill-1);
+}
+
+.pc-toolbar .pc-toolbar-button .pc-icon,
+.pc-toolbar-menu .arco-dropdown-option-icon > .pc-icon,
+.pc-toolbar-option-placeholder {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+/* Match the containing block to the geometry Arco uses for popupContainer. */
+.pc-toolbar-menu {
+  position: relative;
+}
+
+.pc-toolbar-menu .arco-dropdown {
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 1rem);
+}
+
+.pc-toolbar-menu .arco-dropdown-list-wrapper {
+  max-block-size: min(20rem, calc(100dvh - var(--pc-appbar-height) - 1rem));
+}
+
+.pc-toolbar-menu .arco-dropdown-option-content {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.pc-toolbar-menu .arco-dropdown-option:focus-visible {
+  outline: 2px solid var(--pc-blue);
+  outline-offset: -2px;
+}
+
+.pc-toolbar .pc-toolbar-button[aria-disabled="true"] {
+  color: var(--color-text-3);
+  cursor: not-allowed;
+}
+
+.pc-toolbar .pc-toolbar-button[aria-disabled="true"]:hover {
+  background: transparent;
+}
+
+.pc-toolbar .pc-toolbar-button[data-gateway-state="poweroff"] {
+  color: var(--danger-7);
+}
+
+.pc-toolbar .pc-toolbar-restart .pc-toolbar-button:not([aria-disabled="true"]) {
+  color: var(--warning-8);
+}
+
+body[arco-theme="dark"]
+  .pc-toolbar
+  .pc-toolbar-button[data-gateway-state="poweroff"] {
+  color: var(--danger-5);
+}
+
+body[arco-theme="dark"]
+  .pc-toolbar
+  .pc-toolbar-restart
+  .pc-toolbar-button:not([aria-disabled="true"]) {
+  color: var(--warning-5);
+}
+
+.pc-toolbar-error {
+  color: var(--destructive);
+}
+
+.pc-toolbar-menu-annotation {
+  margin-inline-start: 10px;
+  color: var(--pc-body);
+  font-size: 12px;
+}
+
+@media (max-width: 43rem) {
+  .pc-toolbar > .pc-toolbar-item {
+    padding-inline: 4px;
+  }
+}
+
+@media (max-width: 34rem) {
+  .pc-appbar {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 22rem) {
+  .pc-appbar .pc-wordmark img {
+    inline-size: 84px;
+  }
+
+  .pc-toolbar > .pc-toolbar-item {
+    padding-inline: 2px;
+  }
+
+  /* Keep the fault visible; More also retains Restart when both apply. */
+  .pc-toolbar-gateway-attention + .pc-toolbar-restart {
+    display: none;
+  }
+}

@@ -4,6 +4,9 @@ import { StrictMode } from "react"
 import ReactDOM from "react-dom/client"
 
 import { AppProviders } from "./app-providers"
+import "virtual:picoclaw-arco-theme.css"
+import "./components/workbench/workbench.css"
+import { initializeAppearance } from "./hooks/use-theme"
 import "./i18n"
 import "./index.css"
 import { routeTree } from "./routeTree.gen"
@@ -23,6 +26,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
+initializeAppearance()
 const rootElement = document.getElementById("root")!
 if (!rootElement.innerHTML) {
   const root = ReactDOM.createRoot(rootElement)

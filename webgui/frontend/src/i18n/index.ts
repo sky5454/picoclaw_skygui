@@ -45,7 +45,8 @@ i18n
     },
   })
 
-i18n.on("languageChanged", (lng) => {
+function syncLocale(lng: string) {
+  document.documentElement.lang = lng
   if (lng.startsWith("zh")) {
     dayjs.locale("zh-cn")
   } else if (lng.startsWith("cs")) {
@@ -53,6 +54,9 @@ i18n.on("languageChanged", (lng) => {
   } else {
     dayjs.locale("en")
   }
-})
+}
+
+syncLocale(i18n.resolvedLanguage || i18n.language || "en")
+i18n.on("languageChanged", syncLocale)
 
 export default i18n

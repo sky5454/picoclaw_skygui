@@ -8,7 +8,7 @@
 | --- | --- |
 | `core/` | 绑定监听地址，加载配置，挂载管理 API 和认证中间件，管理网关子进程 |
 | `cmd/picoclaw-launcher/` | 浏览器和托盘入口，处理启动参数、信号、日志和程序更新 |
-| `frontend/` | 随启动器嵌入的 Web 页面，使用 React、Vite 和 pnpm |
+| `frontend/` | Vue 3 与 Arco 工作台外壳，复用 React 会话和管理页面。Vite 产物随 Go 启动器嵌入 |
 
 ## Windows 构建和启动
 
@@ -24,6 +24,8 @@
 默认面板地址为 `http://127.0.0.1:18800`，启动器使用 `PICOCLAW_HOME` 指定的数据目录。首次启动可在面板设置密码。使用已有数据目录时应先退出使用同一目录的启动器。并行预览需要独立的数据目录、面板端口和网关端口。
 
 ## 嵌入桌面窗口
+
+开发时可保留已有 Launcher，在 `webgui/frontend` 目录运行 `corepack pnpm dev --port 5179 --strictPort`。浏览器从新工作台发起请求，Vite 把管理 API、媒体和 WebSocket 转给 18800。登录使用现有面板密码；保存源码后页面会热更新。[工作台](http://127.0.0.1:5179/) · [主题包](themes/README.md)
 
 `core.Start` 返回可供本地窗口打开的地址。业务 API 和 WebSocket 使用相同的源和面板登录。宿主控制窗口、日志和退出时机。一个进程共享一个服务实例。以下函数可放入同一 Go 模块的桌面入口。如果宿主使用独立的 go.mod，需要将本模块的 replace 项同步到宿主主模块。
 

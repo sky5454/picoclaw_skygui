@@ -38,6 +38,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import { WorkbenchIcon } from "@/components/workbench-icon"
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import { formatMessageTime } from "@/hooks/use-pico-chat"
 import { cn } from "@/lib/utils"
@@ -173,7 +174,6 @@ function getToolDisplay(
   detail: string
   filePath?: string
   href?: string
-  faviconUrl?: string
 } {
   const display = TOOL_DISPLAYS[toolName] ?? {
     label: toolName
@@ -238,9 +238,6 @@ function getToolDisplay(
         ? args.path
         : undefined,
     href: webUrl?.href,
-    faviconUrl: webUrl
-      ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(webUrl.hostname)}&sz=32`
-      : undefined,
   }
 }
 
@@ -432,24 +429,6 @@ function MarkdownFileLink({
   )
 }
 
-function WebFavicon({ src }: { src: string }) {
-  return (
-    <span className="relative size-3.5 shrink-0">
-      <IconWorld className="text-muted-foreground absolute inset-0 size-3.5" />
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        className="bg-background absolute inset-0 size-full rounded-sm object-contain"
-        onError={(event) => {
-          event.currentTarget.hidden = true
-        }}
-      />
-    </span>
-  )
-}
-
 function formatToolInput(value: string) {
   if (!value.trim()) return "{}"
   try {
@@ -472,7 +451,10 @@ function ReasoningItem({
 
   return (
     <Collapsible className="group/reasoning min-w-0">
-      <CollapsibleTrigger className="hover:bg-muted/40 focus-visible:ring-ring flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] leading-5 focus-visible:ring-2 focus-visible:outline-none">
+      <CollapsibleTrigger
+        data-chat-reasoning
+        className="hover:bg-muted/40 focus-visible:ring-ring flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] leading-5 focus-visible:ring-2 focus-visible:outline-none"
+      >
         <IconChevronDown className="text-muted-foreground size-3.5 shrink-0 transition-transform group-data-[state=closed]/reasoning:-rotate-90" />
         <IconBrain className="text-muted-foreground size-3.5 shrink-0" />
         <span className="text-foreground/80 text-[13px] leading-5 font-medium">
@@ -494,10 +476,12 @@ function ReasoningItem({
 
 function ToolCallItem({
   toolCall,
+  toolIndex,
   onOpenFile,
   filePathAliases,
 }: {
   toolCall: ChatToolCall
+  toolIndex: number
   onOpenFile?: (path: string) => void
   filePathAliases?: Record<string, string>
 }) {
@@ -514,11 +498,15 @@ function ToolCallItem({
     <Collapsible className="group/tool min-w-0">
       <CollapsibleTrigger
         aria-label={triggerLabel}
+        data-chat-tool-index={toolIndex}
         className="hover:bg-muted/40 focus-visible:ring-ring flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left focus-visible:ring-2 focus-visible:outline-none"
       >
         <IconChevronDown className="text-muted-foreground size-3.5 shrink-0 transition-transform group-data-[state=closed]/tool:-rotate-90" />
-        {display.href && display.faviconUrl ? (
-          <WebFavicon src={display.faviconUrl} />
+        {display.href ? (
+          <WorkbenchIcon
+            name="link"
+            className="text-muted-foreground size-3.5 shrink-0"
+          />
         ) : (
           <Icon className="text-muted-foreground size-3.5 shrink-0" />
         )}
@@ -538,6 +526,26 @@ function ToolCallItem({
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="ml-5 min-w-0 space-y-3 border-l py-2 pl-3">
+          {display.href && (
+            <a
+              href={display.href}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="text-primary text-[13px] [overflow-wrap:anywhere] underline underline-offset-2"
+            >
+              {display.detail || display.href}
+            </a>
+          )}
+          {display.filePath && (
+            <div className="text-[13px] [overflow-wrap:anywhere]">
+              <FilePathText
+                text={display.filePath}
+                filePath={display.filePath}
+                onOpenFile={onOpenFile}
+                filePathAliases={filePathAliases}
+              />
+            </div>
+          )}
           {toolCall.extraContent?.toolFeedbackExplanation && (
             <div className="text-muted-foreground text-[13px] leading-6 [overflow-wrap:anywhere] whitespace-pre-wrap">
               <div className="text-foreground/70 mb-1 text-xs font-medium">
@@ -554,7 +562,12 @@ function ToolCallItem({
             <div className="text-foreground/70 mb-1 text-xs font-medium">
               {t("chat.toolInputLabel")}
             </div>
-            <pre className="bg-muted/40 text-muted-foreground max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap">
+            <pre
+              tabIndex={0}
+              role="region"
+              aria-label={t("chat.toolInputLabel")}
+              className="bg-muted/40 text-muted-foreground max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap"
+            >
               {input}
             </pre>
           </div>
@@ -562,7 +575,12 @@ function ToolCallItem({
             <div className="text-foreground/70 mb-1 text-xs font-medium">
               {t("chat.toolOutputLabel")}
             </div>
-            <pre className="bg-muted/40 text-muted-foreground max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap">
+            <pre
+              tabIndex={0}
+              role="region"
+              aria-label={t("chat.toolOutputLabel")}
+              className="bg-muted/40 text-muted-foreground max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs leading-5 [overflow-wrap:anywhere] whitespace-pre-wrap"
+            >
               {output || t("chat.toolOutputEmpty")}
             </pre>
           </div>
@@ -730,6 +748,17 @@ export const AssistantMessage = memo(function AssistantMessage({
           : "gap-1.5",
       )}
     >
+      {(!kind || kind === "normal") && (hasText || attachments.length > 0) && (
+        <div className="pc-chat-message__identity">
+          <img
+            src={`${import.meta.env.BASE_URL}favicon.svg`}
+            width={20}
+            height={20}
+            alt=""
+          />
+          <span translate="no">PicoClaw</span>
+        </div>
+      )}
       {((hasText && !isThought && !isToolFeedback && !isModelFailover) ||
         hasToolCalls) && (
         <div
@@ -747,6 +776,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                     `${toolCall.function?.name ?? "tool"}-${index}`
                   }
                   toolCall={toolCall}
+                  toolIndex={index}
                   onOpenFile={onOpenFile}
                   filePathAliases={filePathAliases}
                 />
@@ -765,6 +795,11 @@ export const AssistantMessage = memo(function AssistantMessage({
                 rehypePlugins={[rehypeRaw, rehypeSanitize, rehypeHighlight]}
                 components={{
                   pre: MarkdownCodeBlock,
+                  table: ({ children }) => (
+                    <div className="pc-chat-table-scroll" role="region" aria-label={t("chat.workspace.table")} tabIndex={0}>
+                      <table>{children}</table>
+                    </div>
+                  ),
                   a: ({ href, children }) => (
                     <MarkdownFileLink
                       href={href}
@@ -797,7 +832,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             aria-hidden="true"
             className="text-muted-foreground size-3.5 shrink-0"
           />
-          <span className="min-w-0 flex-1 truncate whitespace-nowrap">
+          <span className="min-w-0 flex-1 break-words whitespace-pre-wrap">
             <FilePathText
               text={content.trim().replace(/^🔧\s*/, "")}
               onOpenFile={onOpenFile}
@@ -839,13 +874,13 @@ export const AssistantMessage = memo(function AssistantMessage({
               key={`${attachment.url}-${index}`}
               href={attachment.url}
               download={attachment.filename}
-              className="group/file border-border/60 bg-card dark:hover:border-brand/40 flex w-fit max-w-sm min-w-[220px] items-center gap-3.5 rounded-xl border px-4 py-3 transition-all duration-300 hover:-translate-y-0.5 hover:border-violet-500/30 hover:shadow-sm"
+              className="group/file border-border/60 bg-card flex w-fit max-w-sm min-w-[220px] items-center gap-3.5 rounded-xl border px-4 py-3 transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-sm"
             >
-              <div className="dark:bg-brand/10 dark:text-brand dark:ring-brand/30 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-violet-400 ring-1 ring-violet-500/10">
+              <div className="bg-accent text-foreground ring-border flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ring-1">
                 <IconFileText className="h-5 w-5" />
               </div>
               <div className="flex min-w-0 flex-1 flex-col pr-1">
-                <span className="text-foreground/90 truncate text-[14px] leading-tight font-medium transition-colors group-hover/file:text-violet-600 dark:group-hover/file:text-[#8fb39a]">
+                <span className="text-foreground truncate text-[14px] leading-tight font-medium group-hover/file:underline group-focus-visible/file:underline">
                   {attachment.filename || "Download file"}
                 </span>
                 <span className="text-muted-foreground/70 mt-1 text-[12px] font-medium">
@@ -853,7 +888,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                     "FILE"}
                 </span>
               </div>
-              <div className="bg-muted/60 text-muted-foreground/50 dark:bg-muted/20 dark:group-hover/file:bg-brand dark:group-hover/file:text-brand-foreground flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all duration-300 group-hover/file:bg-violet-400 group-hover/file:text-white group-hover/file:shadow-sm">
+              <div className="bg-muted text-muted-foreground group-hover/file:bg-accent group-hover/file:text-accent-foreground flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors">
                 <IconDownload className="h-4 w-4 transition-transform duration-300 group-hover/file:-translate-y-[1px]" />
               </div>
             </a>

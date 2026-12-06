@@ -1,0 +1,14 @@
+{
+  "name": "picoclaw-review-themes",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "files": ["index.cjs", "index.d.ts", "compile-review-colors.cjs", "apply-arco-theme.cjs"],
+  "dependencies": {
+    "@arco-design/web-vue": "2.59.0",
+    "css-tree": "3.2.1",
+    "culori": "4.0.2",
+    "parse5": "7.3.0"
+  }
+}

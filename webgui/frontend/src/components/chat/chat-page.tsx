@@ -22,6 +22,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -43,9 +44,12 @@ import { ConversationNavigator } from "@/components/chat/conversation-navigator"
 import { FilePreviewPanel } from "@/components/chat/file-preview-panel"
 import { ModelSelector } from "@/components/chat/model-selector"
 import { ScrollToBottomButton } from "@/components/chat/scroll-to-bottom-button"
+import { SessionOverview } from "@/components/chat/session-overview"
+import { SessionInspector } from "@/components/chat/session-inspector"
+import { type InspectorView, contextViewsAtom, openContextSessionsAtom } from "@/components/chat/session-inspector-state"
+import { toolArgumentPath } from "@/components/chat/session-overview-data"
 import { TypingIndicator } from "@/components/chat/typing-indicator"
 import { UserMessage } from "@/components/chat/user-message"
-import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -61,13 +65,21 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { WorkbenchIcon } from "@/components/workbench-icon"
 import {
   type ChatRenderItem,
   buildChatRenderItems,
 } from "@/features/chat/activity-groups"
 import { isExecApprovalReply } from "@/features/chat/approval"
 import {
-  type PendingFollowUp,
+  conversationDraftsAtom,
+  conversationQueueAtom,
+  emptyConversationDraft,
+  getConversationDraft,
+  trackAttachmentRead,
+  updateConversationDraft,
+} from "@/features/chat/conversation-work"
+import {
   enqueuePendingFollowUp,
   nextPendingFollowUp,
   pendingFollowUpsForSession,
@@ -108,6 +120,7 @@ import type {
 import {
   composerFocusSignalAtom,
   composerInsertionAtom,
+  getChatState,
   initializeSplitSessionState,
   pendingScrollTargetAtom,
   sessionRunningAtom,
@@ -119,6 +132,8 @@ import {
   splitSessionStatesAtom,
 } from "@/store/chat"
 import type { GatewayState } from "@/store/gateway"
+
+import "./chat-workspace.css"
 
 const SPLIT_LAYOUTS: Array<{
   value: SplitLayout
@@ -148,28 +163,31 @@ function AssistantActivityGroup({
   status,
   children,
   isActive,
+  messageIds,
   hasModelFailover = false,
 }: {
   label: string
   status?: ReactNode
   children: ReactNode
   isActive: boolean
+  messageIds: string[]
   hasModelFailover?: boolean
 }) {
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    if (!isActive) setOpen(false)
-  }, [isActive])
+  const [open, setOpen] = useState<boolean>()
   const hasDetails = Children.count(children) > 0
 
   return (
     <Collapsible
-      open={isActive || open}
+      open={open ?? isActive}
       onOpenChange={setOpen}
-      className="group/activity bg-card/30 w-full overflow-hidden rounded-xl border"
+      data-chat-activity-ids={messageIds.map(encodeURIComponent).join(" ")}
+      className="pc-chat-activity group/activity w-full"
     >
       {hasDetails ? (
-        <CollapsibleTrigger className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-full min-w-0 items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] focus-visible:ring-2 focus-visible:outline-none">
+        <CollapsibleTrigger
+          data-chat-activity-group
+          className="pc-chat-activity__trigger flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-[13px]"
+        >
           {status ?? (
             <span className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-[12px] leading-4">
               {hasModelFailover ? (
@@ -361,7 +379,9 @@ function getSplitLayoutGeometry(
 }
 
 const MIN_SPLIT_PANE_SIZE = 160
-const MIN_FILE_PREVIEW_WIDTH = 280
+const MIN_FILE_PREVIEW_PERCENT = 28
+const MAX_FILE_PREVIEW_PERCENT = 64
+const DEFAULT_FILE_PREVIEW_PERCENT = 100 / 2.6
 
 function resizeSplitSizes(
   sizes: SplitLayoutSizes,
@@ -495,10 +515,12 @@ function SplitResizeHandle({
 
 function resolveChatInputDisabledReason({
   hasDefaultModel,
+  modelLoadState,
   connectionState,
   gatewayState,
 }: {
   hasDefaultModel: boolean
+  modelLoadState?: "loading" | "ready" | "error"
   connectionState: ConnectionState
   gatewayState: GatewayState
 }): ChatInputDisabledReason | null {
@@ -539,6 +561,8 @@ function resolveChatInputDisabledReason({
   }
 
   if (!hasDefaultModel) {
+    if (modelLoadState === "loading") return "modelLoading"
+    if (modelLoadState === "error") return "modelLoadError"
     return "noDefaultModel"
   }
 
@@ -835,7 +859,7 @@ function SplitConversationPane({
             element.scrollHeight - element.scrollTop <=
             element.clientHeight + 10
         }}
-        className="chat-scroll-fade min-h-0 flex-1 overflow-y-auto px-3 pl-5"
+        className="pc-chat-workspace__scroll chat-scroll-fade min-h-0 flex-1"
       >
         {!isLoaded ? (
           <div className="text-muted-foreground py-6 text-center text-sm">
@@ -846,7 +870,7 @@ function SplitConversationPane({
             {t("chat.historyLoadFailed")}
           </div>
         ) : (
-          <div className="mx-auto flex w-full max-w-[49.5rem] flex-col gap-6">
+          <div className="pc-chat-workspace__transcript">
             {messages.length === 0 &&
               !isTyping &&
               !isCompacting &&
@@ -888,22 +912,31 @@ function SplitConversationPane({
 
 export function ChatPage() {
   const { t } = useTranslation()
+  const titleId = useId()
+  const contextId = useId()
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  const openContextRef = useRef<HTMLButtonElement>(null)
+  const closeContextRef = useRef<HTMLButtonElement>(null)
+  const fileReturnFocusRef = useRef<HTMLElement | null>(null)
+  const inspectorReturnFocusRef = useRef<HTMLElement | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dragDepthRef = useRef(0)
   const [isAtBottom, setIsAtBottom] = useState(true)
-  const [input, setInput] = useState("")
-  const [pendingFollowUps, setPendingFollowUps] = useState<PendingFollowUp[]>(
-    [],
+  const drafts = useAtomValue(conversationDraftsAtom)
+  const [pendingFollowUps, setPendingFollowUps] = useAtom(conversationQueueAtom)
+  const [openContextSessions, setOpenContextSessions] = useAtom(openContextSessionsAtom)
+  const [contextViews, setContextViews] = useAtom(contextViewsAtom)
+  const [filePreviewPercent, setFilePreviewPercent] = useState(
+    DEFAULT_FILE_PREVIEW_PERCENT,
   )
-  const [filePreviewPath, setFilePreviewPath] = useState("")
-  const [filePreviewWidth, setFilePreviewWidth] = useState(420)
+  const [sessionHistoryError, setSessionHistoryError] = useState<string>()
   const fileResizeRef = useRef<{
     pointerId: number
     x: number
     width: number
+    percent: number
   } | null>(null)
-  const [attachments, setAttachments] = useState<ChatAttachment[]>([])
   const [isDragActive, setIsDragActive] = useState(false)
   const [forkedFrom, setForkedFrom] = useState<string>()
   const [forkIndex, setForkIndex] = useState(0)
@@ -943,6 +976,42 @@ export function ChatPage() {
     loadOlderHistory,
     newChat,
   } = usePicoChat()
+  const { input, attachments } =
+    drafts.get(activeSessionId) ?? emptyConversationDraft
+  const setInput = useCallback(
+    (nextInput: string) => {
+      updateConversationDraft(activeSessionId, (draft) => ({
+        ...draft,
+        input: nextInput,
+      }))
+    },
+    [activeSessionId],
+  )
+  const setAttachments = (
+    update: (items: ChatAttachment[]) => ChatAttachment[],
+  ) => {
+    updateConversationDraft(activeSessionId, (draft) => ({
+      ...draft,
+      attachments: update(draft.attachments),
+    }))
+  }
+  const resetDraft = () =>
+    updateConversationDraft(activeSessionId, () => emptyConversationDraft)
+
+  const contextView = contextViews[activeSessionId]
+  const contextVisibility = openContextSessions.has(activeSessionId) ? "open" : "closed"
+  const setContextVisibility = (visibility: "open" | "closed", sessionId = activeSessionId) => {
+    setOpenContextSessions((current) => {
+      const shouldOpen = visibility === "open"
+      if (current.has(sessionId) === shouldOpen) return current
+      const next = new Set(current)
+      if (shouldOpen) next.add(sessionId)
+      else next.delete(sessionId)
+      return next
+    })
+  }
+  const filePreviewPath = contextView?.kind === "file" ? contextView.path : ""
+  const inspectorView = contextView?.kind === "file" ? undefined : contextView
   const promptHistory = useMemo(() => getPromptHistory(messages), [messages])
   const { summary: sessionUsage, refresh: refreshSessionUsage } =
     useSessionUsage(activeSessionId, contextUsage)
@@ -985,12 +1054,31 @@ export function ChatPage() {
     )
   }, [activeSessionId])
 
+  useLayoutEffect(() => {
+    const workspace = workspaceRef.current
+    const scroller = getActiveScroller()
+    if (!workspace || !scroller) return
+
+    // Classic scrollbars use two real gutters. Overlay scrollbars take no
+    // width. Measure the scroller's own gutter to line up the composer.
+    const syncGutter = () => {
+      const inlineGutter = Math.max(0, scroller.offsetWidth - scroller.clientWidth) / 2
+      workspace.style.setProperty("--pc-chat-shared-gutter", `${inlineGutter}px`)
+    }
+    syncGutter()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(syncGutter)
+    observer.observe(scroller)
+    return () => observer.disconnect()
+  }, [activeSplitGroup, getActiveScroller])
+
   const slashCommands = useSlashCommands()
   const { state: gwState } = useGateway()
   const isGatewayRunning = gwState === "running"
 
   const {
     defaultModelName,
+    modelLoadState,
     hasAvailableModels,
     apiKeyModels,
     oauthModels,
@@ -1001,6 +1089,7 @@ export function ChatPage() {
   const hasDefaultModel = Boolean(defaultModelName)
   const inputDisabledReason = resolveChatInputDisabledReason({
     hasDefaultModel,
+    modelLoadState,
     connectionState,
     gatewayState: gwState,
   })
@@ -1011,12 +1100,22 @@ export function ChatPage() {
     setInput(composerInsertion.text)
     setComposerFocusSignal((signal) => signal + 1)
     setComposerInsertion(null)
-  }, [composerInsertion, setComposerInsertion, setComposerFocusSignal])
+  }, [
+    composerInsertion,
+    setComposerInsertion,
+    setComposerFocusSignal,
+    setInput,
+  ])
 
   // Follow-ups composed while the agent was running are sent as a regular
   // next turn once the current one finishes, unless the user steered them.
   useEffect(() => {
-    if (isAgentRunning || !canInput) return
+    if (
+      isAgentRunning ||
+      !canInput ||
+      getChatState().activeSessionId !== activeSessionId
+    )
+      return
     const next = nextPendingFollowUp(pendingFollowUps, activeSessionId)
     if (!next) return
     if (
@@ -1025,10 +1124,67 @@ export function ChatPage() {
       return
     }
     setPendingFollowUps((current) => removePendingFollowUp(current, next.id))
-  }, [activeSessionId, canInput, isAgentRunning, pendingFollowUps, sendMessage])
+  }, [
+    activeSessionId,
+    canInput,
+    isAgentRunning,
+    pendingFollowUps,
+    sendMessage,
+    setPendingFollowUps,
+  ])
 
-  const handleOpenFile = (path: string) => {
-    setFilePreviewPath(path)
+  const handleOpenFile = async (path: string, sessionId = activeSessionId) => {
+    const focused = document.activeElement
+    if (sessionId !== activeSessionId) await switchSession(sessionId)
+    fileReturnFocusRef.current = focused instanceof HTMLElement ? focused : null
+    setContextViews((views) => ({ ...views, [sessionId]: { kind: "file", path } }))
+    setContextVisibility("open", sessionId)
+    focusContextBackForKeyboard(focused)
+  }
+
+  const handleCloseFile = () => {
+    setContextViews((views) => ({ ...views, [activeSessionId]: undefined }))
+    requestAnimationFrame(() => {
+      const origin = fileReturnFocusRef.current
+      if (origin?.isConnected) {
+        origin.focus()
+      } else {
+        workspaceRef.current
+          ?.querySelector<HTMLButtonElement>(
+            `[data-chat-context-file="${CSS.escape(filePreviewPath)}"]`,
+          )
+          ?.focus()
+        const active = document.activeElement
+        if (
+          !(active instanceof HTMLElement) ||
+          !workspaceRef.current?.contains(active)
+        ) {
+          closeContextRef.current?.focus()
+        }
+      }
+    })
+  }
+
+  function focusContextBackForKeyboard(origin: Element | null) {
+    if (!origin?.matches(":focus-visible")) return
+    requestAnimationFrame(() => workspaceRef.current?.querySelector<HTMLButtonElement>("[data-chat-overview-back]")?.focus())
+  }
+
+  const openInspector = (view: InspectorView) => {
+    const focused = document.activeElement
+    inspectorReturnFocusRef.current = focused instanceof HTMLElement ? focused : null
+    setContextViews((views) => ({ ...views, [activeSessionId]: view }))
+    setContextVisibility("open")
+    focusContextBackForKeyboard(focused)
+  }
+
+  const closeInspector = () => {
+    setContextViews((views) => ({ ...views, [activeSessionId]: undefined }))
+    requestAnimationFrame(() => {
+      const origin = inspectorReturnFocusRef.current
+      if (origin?.isConnected) origin.focus()
+      else closeContextRef.current?.focus()
+    })
   }
 
   const handleResizeFilePreview = (
@@ -1036,33 +1192,70 @@ export function ChatPage() {
   ) => {
     const drag = fileResizeRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    const max = Math.min(window.innerWidth * 0.72, 900)
-    setFilePreviewWidth(
+    const deltaPercent = (100 * (drag.x - event.clientX)) / drag.width
+    setFilePreviewPercent(
       Math.max(
-        MIN_FILE_PREVIEW_WIDTH,
-        Math.min(max, drag.width + drag.x - event.clientX),
+        MIN_FILE_PREVIEW_PERCENT,
+        Math.min(MAX_FILE_PREVIEW_PERCENT, drag.percent + deltaPercent),
       ),
     )
   }
 
+  const handleJumpToActivity = (messageId: string, toolIndex?: number) => {
+    setIsAtBottom(false)
+    const scroller = getActiveScroller()
+    const messageSelector = `[data-chat-message-id="${CSS.escape(messageId)}"]`
+    // Collapsible mounts its content only after its trigger updates.
+    // The owning group has a separate stable index so a closed group can open first.
+    const activityGroup = Array.from(
+      scroller?.querySelectorAll<HTMLElement>("[data-chat-activity-ids]") ?? [],
+    ).find((group) =>
+      group.dataset.chatActivityIds
+        ?.split(" ")
+        .includes(encodeURIComponent(messageId)),
+    )
+    const groupTrigger = activityGroup?.querySelector<HTMLButtonElement>(
+      "[data-chat-activity-group]",
+    )
+    if (groupTrigger?.getAttribute("aria-expanded") === "false")
+      groupTrigger.click()
+
+    requestAnimationFrame(() => {
+      const message = scroller?.querySelector<HTMLElement>(messageSelector)
+      const trigger = message?.querySelector<HTMLButtonElement>(
+        toolIndex === undefined
+          ? "[data-chat-reasoning]"
+          : `[data-chat-tool-index="${toolIndex}"]`,
+      )
+      if (trigger?.getAttribute("aria-expanded") === "false") trigger.click()
+      const target = trigger ?? message
+      target?.scrollIntoView({ block: "center" })
+      target?.focus()
+    })
+  }
+
   useEffect(() => {
+    if (!hasHydratedActiveSession) return
     let cancelled = false
     setForkedFrom(undefined)
     setForkIndex(0)
     void getSessionHistory(activeSessionId)
       .then((detail) => {
         if (!cancelled) {
+          setSessionHistoryError(undefined)
           setForkedFrom(detail.forked_from)
           setForkIndex(detail.fork_index ?? 0)
         }
       })
       .catch(() => {
-        if (!cancelled) setForkedFrom(undefined)
+        if (!cancelled) {
+          setSessionHistoryError(activeSessionId)
+        }
       })
     return () => {
       cancelled = true
     }
-  }, [activeSessionId])
+  }, [activeSessionId, hasHydratedActiveSession])
 
   useEffect(() => {
     const index = pendingReturnIndexRef.current
@@ -1135,7 +1328,7 @@ export function ChatPage() {
     start: number,
     isTyping: boolean,
     isCompacting: boolean,
-    completedCompactions: CompactionMarker[],
+    completedCompactions: readonly CompactionMarker[],
     typingStartedAt?: number,
   ) => {
     const filePathAliasesByMessage = new Map<string, Record<string, string>>()
@@ -1143,55 +1336,18 @@ export function ChatPage() {
     renderedMessages.forEach((message) => {
       if (message.role === "assistant") {
         message.toolCalls?.forEach((toolCall) => {
-          try {
-            const args: unknown = JSON.parse(toolCall.function?.arguments ?? "")
-            if (!args || typeof args !== "object") return
-            const path = (args as { path?: unknown }).path
-            if (typeof path !== "string") return
-            const filename = path.replaceAll("\\", "/").split("/").at(-1)
-            if (filename) filePathAliases[filename] = path
-          } catch {
-            // Ignore malformed tool arguments while building file links.
-          }
+          const path = toolArgumentPath(toolCall)
+          const filename = path?.split(/[\\/]/).at(-1)
+          if (path && filename) filePathAliases[filename] = path
         })
         filePathAliasesByMessage.set(message.id, { ...filePathAliases })
       }
     })
 
-    const messagesToRender: {
-      message: ChatMessage
-      offset: number
-      toolName?: string
-    }[] = []
-
-    renderedMessages.forEach((message, offset) => {
-      const firstToolName =
-        message.kind === "tool_calls"
-          ? message.toolCalls?.[0]?.function?.name?.trim()
-          : undefined
-      const toolName =
-        firstToolName &&
-        message.toolCalls?.every(
-          (call) => call.function?.name?.trim() === firstToolName,
-        )
-          ? firstToolName
-          : undefined
-      const previous = messagesToRender.at(-1)
-
-      if (toolName && previous?.toolName === toolName) {
-        previous.message = {
-          ...previous.message,
-          toolCalls: [
-            ...(previous.message.toolCalls ?? []),
-            ...(message.toolCalls ?? []),
-          ],
-        }
-      } else {
-        messagesToRender.push({ message, offset, toolName })
-      }
-    })
-
-    const visibleMessages = messagesToRender
+    const visibleMessages = renderedMessages.map((message, offset) => ({
+      message,
+      offset,
+    }))
     const lastUserIndex = visibleMessages.reduce(
       (lastIndex, { message }, index) =>
         message.role === "user" && message.control !== "approval_reply"
@@ -1203,20 +1359,6 @@ export function ChatPage() {
       visibleMessages[lastUserIndex]?.message.id ?? `session-${sessionId}`
     const renderItems: Array<ChatRenderItem | { type: "compaction" }> =
       buildChatRenderItems(visibleMessages)
-
-    renderItems.forEach((item) => {
-      if (item.type !== "activity") return
-      const kinds = new Set(item.items.map(({ message }) => message.kind))
-      item.label = [
-        kinds.has("thought") ? t("chat.reasoningLabel") : "",
-        kinds.has("tool_calls") || kinds.has("tool_feedback")
-          ? t("chat.toolCallsLabel")
-          : "",
-        kinds.has("model_failover") ? t("chat.modelFailoverLabel") : "",
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    })
 
     let statusActivityIndex = renderItems.reduce(
       (lastIndex, item, index) =>
@@ -1259,15 +1401,17 @@ export function ChatPage() {
 
       return (
         <div
-          key={msg.id}
+          key={`${sessionId}-${msg.id}`}
           data-chat-index={messageIndex}
+          data-chat-message-id={msg.id}
           data-chat-role={msg.role}
           data-chat-kind={msg.kind ?? "normal"}
           data-chat-preview={msg.content
             .replace(/\s+/g, " ")
             .trim()
             .slice(0, 80)}
-          className={`group flex w-full flex-col ${activityChild ? "gap-0" : "gap-1"}`}
+          tabIndex={-1}
+          className={`group pc-chat-message flex w-full flex-col ${activityChild ? "gap-0" : "gap-1"}`}
         >
           {msg.role === "assistant" ? (
             approval ? (
@@ -1288,7 +1432,9 @@ export function ChatPage() {
                   isDefaultModel={
                     Boolean(msg.modelName) && msg.modelName === defaultModelName
                   }
-                  onOpenFile={handleOpenFile}
+                  onOpenFile={(path) => {
+                    void handleOpenFile(path, sessionId)
+                  }}
                   filePathAliases={filePathAliasesByMessage.get(msg.id)}
                   onFork={
                     canFork
@@ -1372,23 +1518,30 @@ export function ChatPage() {
             : 0),
         0,
       )
-      const hasModelFailover = item.items.some(
-        ({ message }) => message.kind === "model_failover",
-      )
+      const kinds = new Set(item.items.map(({ message }) => message.kind))
+      const hasModelFailover = kinds.has("model_failover")
+      const activityLabel = [
+        kinds.has("thought") ? t("chat.reasoningLabel") : "",
+        kinds.has("tool_calls") || kinds.has("tool_feedback")
+          ? t("chat.toolCallsLabel")
+          : "",
+        hasModelFailover ? t("chat.modelFailoverLabel") : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
       renderedNodes.push(
         <AssistantActivityGroup
-          key={
-            isStatusGroup ? `activity-${turnKey}` : `activity-${firstMessageId}`
-          }
-          label={item.label}
+          key={`${sessionId}-activity-${isStatusGroup ? turnKey : firstMessageId}`}
+          label={activityLabel}
           hasModelFailover={hasModelFailover}
+          messageIds={item.items.map(({ message }) => message.id)}
           isActive={isStatusGroup && isTyping}
           status={
             isStatusGroup && !isCompacting ? (
               <TypingIndicator
                 key={sessionId}
                 isTyping={isTyping}
-                fallbackLabel={item.label}
+                fallbackLabel={activityLabel}
                 reasoningCount={reasoningCount}
                 toolCount={toolCount}
                 startedAt={typingStartedAt}
@@ -1468,14 +1621,12 @@ export function ChatPage() {
           attachments: nextAttachments,
         }),
       )
-      setInput("")
-      setAttachments([])
+      resetDraft()
       return
     }
 
     if (sendMessage({ content, attachments: nextAttachments })) {
-      setInput("")
-      setAttachments([])
+      resetDraft()
     }
   }
 
@@ -1503,14 +1654,16 @@ export function ChatPage() {
   }
 
   const handleSendAudio = (attachment: ChatAttachment) => {
+    if (getChatState().activeSessionId !== activeSessionId) return true
     if (!canInput) {
       // Keep the recording attached so the user can retry instead of losing it.
       setAttachments((current) => [...current, attachment])
       return false
     }
 
-    const content = input
-    const nextAttachments = [...attachments, attachment]
+    const draft = getConversationDraft(activeSessionId)
+    const content = draft.input
+    const nextAttachments = [...draft.attachments, attachment]
     const shouldQueue =
       isAgentRunning ||
       Boolean(nextPendingFollowUp(pendingFollowUps, activeSessionId))
@@ -1524,14 +1677,12 @@ export function ChatPage() {
           attachments: nextAttachments,
         }),
       )
-      setInput("")
-      setAttachments([])
+      resetDraft()
       return true
     }
 
     if (sendMessage({ content, attachments: nextAttachments })) {
-      setInput("")
-      setAttachments([])
+      resetDraft()
       return true
     }
     // Keep the recording attached so the user can retry instead of losing it.
@@ -1553,12 +1704,15 @@ export function ChatPage() {
       return
     }
 
-    const nextAttachments = await buildChatAttachments(files, t)
-    if (nextAttachments.length === 0) {
-      return
+    const operation = trackAttachmentRead(activeSessionId)
+    try {
+      const nextAttachments = await buildChatAttachments(files, t)
+      if (!operation.signal.aborted && nextAttachments.length > 0) {
+        setAttachments((prev) => [...prev, ...nextAttachments])
+      }
+    } finally {
+      operation.finish()
     }
-
-    setAttachments((prev) => [...prev, ...nextAttachments])
   }
 
   const handleFileSelection = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -1692,7 +1846,7 @@ export function ChatPage() {
     }))
   }
 
-  const activeEmptyState = (
+  const activeEmptyState = modelLoadState === "loading" || (!hasDefaultModel && modelLoadState === "error") ? null : (
     <ChatEmptyState
       hasAvailableModels={hasAvailableModels}
       defaultModelName={defaultModelName}
@@ -1700,78 +1854,166 @@ export function ChatPage() {
     />
   )
 
+  const title =
+    sessionTitles[activeSessionId]?.trim() ||
+    messages
+      .find(
+        (message) =>
+          message.role === "user" &&
+          message.control !== "approval_reply" &&
+          message.content.trim(),
+      )
+      ?.content.trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 70) ||
+    t("chat.newChat")
+  const statusKey =
+    gwState === "error" || connectionState === "error"
+      ? "error"
+      : gwState === "starting" ||
+          gwState === "restarting" ||
+          gwState === "unknown" ||
+          connectionState === "connecting"
+        ? "connecting"
+        : gwState !== "running" || connectionState !== "connected"
+          ? "offline"
+          : isAgentRunning || isCompacting
+            ? "working"
+            : hasDefaultModel
+              ? "ready"
+              : modelLoadState === "loading"
+                ? "modelLoading"
+                : modelLoadState === "error"
+                  ? "modelLoadError"
+                  : "modelNeeded"
+  const status = t(`chat.workspace.status.${statusKey}`)
+  const relatedSessionIds = new Set([
+    ...(activeSplitGroup ?? []),
+    ...(forkedFrom ? [forkedFrom] : []),
+  ])
+  relatedSessionIds.delete(activeSessionId)
+  const relatedSessions = [...relatedSessionIds].map((id, index) => ({
+    id,
+    title:
+      sessionTitles[id]?.trim() ||
+      (id === forkedFrom ? t("sessionInspector.parent") : t("chat.splitConversation", { number: index + 1 })),
+  }))
+
   return (
-    <div className="chat-font relative flex h-full flex-col bg-[var(--conversation-background)]">
-      <PageHeader title="" className="bg-[var(--conversation-background)]">
-        <div className="flex items-center gap-0.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+    <div className="pc-chat-workspace chat-font">
+      <div
+        ref={workspaceRef}
+        className="pc-chat-workspace__grid"
+        data-context={contextVisibility}
+        data-file-preview={filePreviewPath ? "" : undefined}
+        style={
+          filePreviewPath
+            ? ({
+                "--pc-context-width": `${filePreviewPercent}%`,
+              } as React.CSSProperties)
+            : undefined
+        }
+      >
+        <section className="pc-chat-workspace__main" aria-labelledby={titleId}>
+          <header className="pc-chat-workspace__head">
+            <div className="pc-chat-workspace__title">
+              <h1 id={titleId} title={title}>
+                {title}
+              </h1>
+              <span
+                className="pc-chat-workspace__status"
+                data-status={statusKey}
+                role="status"
+              >
+                {status}
+              </span>
+            </div>
+            <div className="pc-chat-workspace__actions">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("chat.paneLayout")}
+                    title={t("chat.paneLayout")}
+                    className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
+                  >
+                    <ActiveSplitLayoutIcon className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuLabel>{t("chat.paneLayout")}</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuRadioGroup
+                    value={activeSplitGroup ? activeSplitLayout : ""}
+                    onValueChange={handleSplitLayoutChange}
+                  >
+                    {SPLIT_LAYOUTS.map(({ value, label, icon: LayoutIcon }) => (
+                      <DropdownMenuRadioItem key={value} value={value}>
+                        <LayoutIcon className="size-4" />
+                        {t(`chat.splitLayouts.${value}`, {
+                          defaultValue: label,
+                        })}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label={t("chat.paneLayout")}
-                title={t("chat.paneLayout")}
+                disabled={activeSplitGroup?.length === 4}
+                aria-label={t("chat.addSplitPane")}
+                title={t("chat.addSplitPane")}
+                onClick={() => void handleAddSplitPane()}
                 className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
               >
-                <ActiveSplitLayoutIcon className="size-4" />
+                <IconPlus className="size-4" />
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuLabel>{t("chat.paneLayout")}</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuRadioGroup
-                value={activeSplitGroup ? activeSplitLayout : ""}
-                onValueChange={handleSplitLayoutChange}
+              <Button
+                ref={openContextRef}
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="pc-chat-workspace__show-context h-8 w-8 rounded-md"
+                aria-label={t("chat.workspace.openOverview")}
+                title={t("chat.workspace.openOverview")}
+                aria-controls={contextId}
+                aria-expanded={false}
+                onClick={(event) => {
+                  setContextVisibility("open")
+                  if (event.detail === 0) requestAnimationFrame(() => closeContextRef.current?.focus())
+                }}
               >
-                {SPLIT_LAYOUTS.map(({ value, label, icon: LayoutIcon }) => (
-                  <DropdownMenuRadioItem key={value} value={value}>
-                    <LayoutIcon className="size-4" />
-                    {t(`chat.splitLayouts.${value}`, { defaultValue: label })}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            disabled={activeSplitGroup?.length === 4}
-            aria-label={t("chat.addSplitPane")}
-            title={t("chat.addSplitPane")}
-            onClick={() => void handleAddSplitPane()}
-            className="text-muted-foreground hover:text-foreground h-8 w-8 rounded-full"
-          >
-            <IconPlus className="size-4" />
-          </Button>
-        </div>
-      </PageHeader>
+                <WorkbenchIcon name="list" />
+              </Button>
+            </div>
+          </header>
 
-      {forkedFrom && (
-        <div className="border-border flex items-center justify-between gap-3 border-b px-4 py-2 text-sm">
-          <span className="text-muted-foreground flex items-center gap-2">
-            <IconGitFork className="size-4" />
-            {t("chat.forkedConversation")}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-2"
-            onClick={() => {
-              pendingReturnIndexRef.current = forkIndex
-              setIsAtBottom(false)
-              void switchSession(forkedFrom)
-            }}
-          >
-            <IconArrowBackUp className="size-4" />
-            {t("chat.backToOriginal")}
-          </Button>
-        </div>
-      )}
+          {forkedFrom && (
+            <div className="border-border flex items-center justify-between gap-3 border-b px-4 py-2 text-sm">
+              <span className="text-muted-foreground flex items-center gap-2">
+                <IconGitFork className="size-4" />
+                {t("chat.forkedConversation")}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-2"
+                onClick={() => {
+                  pendingReturnIndexRef.current = forkIndex
+                  setIsAtBottom(false)
+                  void switchSession(forkedFrom)
+                }}
+              >
+                <IconArrowBackUp className="size-4" />
+                {t("chat.backToOriginal")}
+              </Button>
+            </div>
+          )}
 
-      <div className="relative flex min-h-0 flex-1">
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           {activeSplitGroup ? (
             <div ref={scrollRef} className="min-h-0 flex-1 overflow-hidden">
               <SplitConversationView
@@ -1803,21 +2045,33 @@ export function ChatPage() {
                 ref={scrollRef}
                 data-session-scroll={activeSessionId}
                 onScroll={handleScroll}
-                className="chat-scroll-fade min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto px-4 md:px-8 lg:px-24 xl:px-48"
+                className="pc-chat-workspace__scroll chat-scroll-fade"
               >
-                <div className="mx-auto flex w-full max-w-[49.5rem] flex-col gap-8">
-                  {messages.length === 0 &&
+                <div className="pc-chat-workspace__transcript">
+                  {!hasHydratedActiveSession ? (
+                    <p role="status" className="pc-chat-context__notice">
+                      {t("chat.workspace.loading")}
+                    </p>
+                  ) : messages.length === 0 &&
                     !isTyping &&
                     !isCompacting &&
-                    compactionMarkers.length === 0 &&
-                    activeEmptyState}
+                    compactionMarkers.length === 0 ? (
+                    sessionHistoryError === activeSessionId &&
+                    sessionTitles[activeSessionId] ? (
+                      <p role="alert" className="pc-chat-context__notice">
+                        {t("chat.historyLoadFailed")}
+                      </p>
+                    ) : (
+                      activeEmptyState
+                    )
+                  ) : null}
                   {renderMessages(
                     messages,
                     activeSessionId,
                     historyStart,
                     isTyping,
                     isCompacting,
-                    compactionMarkers,
+                    compactionMarkers.map((marker) => ({ ...marker })),
                     sessionStartedAt[activeSessionId],
                   )}
                 </div>
@@ -1846,6 +2100,7 @@ export function ChatPage() {
           )}
 
           <input
+            key={`attachments-${activeSessionId}`}
             ref={fileInputRef}
             type="file"
             accept={CHAT_ATTACHMENT_ACCEPT}
@@ -1855,6 +2110,7 @@ export function ChatPage() {
           />
 
           <ChatComposer
+            key={`composer-${activeSessionId}`}
             input={input}
             attachments={attachments}
             onInputChange={setInput}
@@ -1868,6 +2124,7 @@ export function ChatPage() {
             onSend={handleSend}
             onStop={handleStop}
             onSendAudio={handleSendAudio}
+            onBeginAudioAttachment={() => trackAttachmentRead(activeSessionId)}
             pendingFollowUps={activePendingFollowUps}
             onSteerFollowUp={handleSteerFollowUp}
             onRemoveFollowUp={handleRemoveFollowUp}
@@ -1902,27 +2159,48 @@ export function ChatPage() {
           />
         </section>
 
-        {filePreviewPath && (
-          <>
+        <aside
+          id={contextId}
+          hidden={contextVisibility === "closed"}
+          className="pc-chat-context"
+          aria-label={t("chat.workspace.overview")}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.defaultPrevented) return
+            event.preventDefault()
+            if (filePreviewPath) {
+              handleCloseFile()
+            } else if (inspectorView) {
+              closeInspector()
+            } else {
+              setContextVisibility("closed")
+              requestAnimationFrame(() => openContextRef.current?.focus())
+            }
+          }}
+        >
+          {filePreviewPath && (
             <div
               role="separator"
               aria-label={t("chat.resizeFilePreview", {
                 defaultValue: "Resize file preview",
               })}
               aria-orientation="vertical"
-              aria-valuemin={MIN_FILE_PREVIEW_WIDTH}
-              aria-valuemax={900}
-              aria-valuenow={Math.round(filePreviewWidth)}
+              aria-valuemin={MIN_FILE_PREVIEW_PERCENT}
+              aria-valuemax={MAX_FILE_PREVIEW_PERCENT}
+              aria-valuenow={Math.round(filePreviewPercent)}
               tabIndex={0}
-              className="group border-border/70 hover:border-primary focus-visible:border-primary focus-visible:ring-ring relative z-10 hidden w-2 shrink-0 cursor-col-resize touch-none items-center justify-center border-l outline-none focus-visible:ring-2 focus-visible:ring-inset sm:flex"
+              className="pc-chat-context__resize"
               onPointerDown={(event) => {
                 if (event.button !== 0) return
+                const width =
+                  workspaceRef.current?.getBoundingClientRect().width
+                if (!width) return
                 event.preventDefault()
                 event.currentTarget.setPointerCapture(event.pointerId)
                 fileResizeRef.current = {
                   pointerId: event.pointerId,
                   x: event.clientX,
-                  width: filePreviewWidth,
+                  width,
+                  percent: filePreviewPercent,
                 }
               }}
               onPointerMove={handleResizeFilePreview}
@@ -1940,30 +2218,93 @@ export function ChatPage() {
               }}
               onKeyDown={(event) => {
                 if (event.key === "ArrowLeft") {
-                  setFilePreviewWidth((width) => Math.min(width + 24, 900))
+                  setFilePreviewPercent((percent) =>
+                    Math.min(percent + 3, MAX_FILE_PREVIEW_PERCENT),
+                  )
                 } else if (event.key === "ArrowRight") {
-                  setFilePreviewWidth((width) =>
-                    Math.max(width - 24, MIN_FILE_PREVIEW_WIDTH),
+                  setFilePreviewPercent((percent) =>
+                    Math.max(percent - 3, MIN_FILE_PREVIEW_PERCENT),
                   )
                 } else if (event.key === "Home") {
-                  setFilePreviewWidth(MIN_FILE_PREVIEW_WIDTH)
+                  setFilePreviewPercent(MIN_FILE_PREVIEW_PERCENT)
                 } else if (event.key === "End") {
-                  setFilePreviewWidth(900)
+                  setFilePreviewPercent(MAX_FILE_PREVIEW_PERCENT)
                 } else {
                   return
                 }
                 event.preventDefault()
               }}
             >
-              <span className="bg-border/80 group-hover:bg-primary group-focus-visible:bg-primary h-10 w-px transition-colors" />
+              <span />
             </div>
+          )}
+          <header className="pc-chat-context__head">
+            {filePreviewPath || inspectorView ? (
+              <button
+                type="button"
+                className="pc-chat-context__back"
+                data-chat-overview-back
+                onClick={filePreviewPath ? handleCloseFile : closeInspector}
+              >
+                <WorkbenchIcon name="list" />
+                <span>{t("chat.workspace.overview")}</span>
+              </button>
+            ) : (
+              <h2>
+                <WorkbenchIcon name="list" />
+                {t("chat.workspace.overview")}
+              </h2>
+            )}
+            <Button
+              ref={closeContextRef}
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 rounded-md"
+              aria-label={t("chat.workspace.closeOverview")}
+              title={t("chat.workspace.closeOverview")}
+              aria-controls={contextId}
+              aria-expanded
+              onClick={() => {
+                setContextVisibility("closed")
+                requestAnimationFrame(() => openContextRef.current?.focus())
+              }}
+            >
+              <WorkbenchIcon name="menu-fold" />
+            </Button>
+          </header>
+          {filePreviewPath && (
             <FilePreviewPanel
               activePath={filePreviewPath}
-              onClose={() => setFilePreviewPath("")}
-              width={filePreviewWidth}
+              onClose={handleCloseFile}
             />
-          </>
-        )}
+          )}
+          {inspectorView && !filePreviewPath && (
+            <SessionInspector view={inspectorView} messages={messages} onOpenMain={(id) => {
+              setIsAtBottom(true)
+              void switchSession(id)
+            }} onJumpToActivity={handleJumpToActivity} />
+          )}
+          <div className="pc-inspector__overview" hidden={Boolean(filePreviewPath || inspectorView)}>
+            <SessionOverview
+              key={activeSessionId}
+              messages={messages}
+              relatedSessions={relatedSessions}
+              status={status}
+              loading={!hasHydratedActiveSession}
+              onOpenFile={(path) => {
+                void handleOpenFile(path)
+              }}
+              onOpenConversation={(id) => {
+                const related = relatedSessions.find((session) => session.id === id)
+                if (related) openInspector({ ...related, kind: "conversation", grouped: activeSplitGroup?.includes(id) === true })
+              }}
+              onOpenAgent={() => openInspector({ kind: "agent" })}
+              onOpenWeb={(snapshot) => openInspector({ kind: "web", snapshot })}
+              onJumpToActivity={handleJumpToActivity}
+            />
+          </div>
+        </aside>
       </div>
     </div>
   )

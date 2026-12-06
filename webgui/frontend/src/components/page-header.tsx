@@ -1,7 +1,5 @@
-import { IconMenu2 } from "@tabler/icons-react"
 import type { ReactNode } from "react"
 
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { cn } from "@/lib/utils"
 
 interface PageHeaderProps {
@@ -25,12 +23,6 @@ export function PageHeader({
       )}
     >
       <div className="flex min-w-0 shrink items-center gap-3">
-        <SidebarTrigger
-          aria-label="Toggle sidebar"
-          className="text-muted-foreground hover:bg-accent hover:text-foreground -ml-2 flex size-9 shrink-0 items-center justify-center rounded-lg md:hidden [&>svg]:size-5"
-        >
-          <IconMenu2 />
-        </SidebarTrigger>
         {title && (
           <h2 className="text-foreground/90 min-w-0 truncate text-xl font-medium tracking-tight">
             {title}

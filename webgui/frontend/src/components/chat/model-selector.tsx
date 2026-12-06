@@ -46,7 +46,8 @@ export function ModelSelector({
     >
       <SelectTrigger
         size="sm"
-        className="text-muted-foreground hover:text-foreground focus-visible:border-input h-8 max-w-[160px] min-w-[80px] bg-transparent shadow-none focus-visible:ring-0 sm:max-w-[220px]"
+        className="pc-chat-model-selector shadow-none focus-visible:ring-0"
+        title={defaultModelName || undefined}
       >
         <SelectValue placeholder={t("chat.noModel")} />
       </SelectTrigger>

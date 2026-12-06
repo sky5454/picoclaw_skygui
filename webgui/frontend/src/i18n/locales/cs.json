@@ -1,4 +1,32 @@
 {
+  "sessionInspector": {
+    "agent": "Podrobnosti agenta",
+    "web": "Snímky webových stránek",
+    "openSource": "Otevřít zdroj v prohlížeči",
+    "model": "Model",
+    "elapsed": "Poslední odpověď",
+    "modelTime": "Čas modelu",
+    "toolTime": "Čas nástrojů",
+    "openReasoning": "Zobrazit uvažování v konverzaci",
+    "timeline": "Časová osa",
+    "openMain": "Otevřít v hlavní oblasti",
+    "earlier": "Načíst starší zprávy",
+    "historyError": "Historii konverzace se nepodařilo načíst.",
+    "reply": "Odpovědět v této konverzaci",
+    "placeholder": "Odpovědět v této konverzaci…",
+    "send": "Odeslat odpověď",
+    "sendAttachmentsMain": "Chcete-li odeslat přílohy, otevřete tuto konverzaci v hlavní oblasti.",
+    "sendError": "Odpověď se nepodařilo odeslat. Koncept je stále zde.",
+    "disconnected": "Připojování ke konverzaci…",
+    "readOnly": "Chcete-li odpovědět, otevřete konverzaci v hlavní oblasti.",
+    "you": "Vy",
+    "assistant": "PicoClaw",
+    "attachment": "Příloha",
+    "emptyHistory": "Zatím žádné zprávy.",
+    "responding": "PicoClaw odpovídá…",
+    "parent": "Nadřazená konverzace"
+  },
+  "workbenchShell": {"location": "Aktuální umístění", "toggle": "Přepnout navigaci", "skip": "Přejít na obsah", "switchToLight": "Přepnout na světlý režim", "switchToDark": "Přepnout na tmavý režim", "followSystem": "Použít vzhled systému", "actions": "Akce pracoviště", "language": "Jazyk", "moreActions": "Další akce", "fullscreen": "Na celou obrazovku", "exitFullscreen": "Ukončit celou obrazovku"},
   "navigation": {
     "chat": "Chat",
     "model_group": "Modely",
@@ -17,6 +45,40 @@
     "show_less_channels": "Méně",
     "config": "Nastavení",
     "logs": "Logy"
+  },
+  "workbenchNavigation": {
+    "label": "Navigace pracoviště",
+    "updatedLabel": "Aktualizováno {{time}}",
+    "scope": {
+      "workspace": "Pracoviště",
+      "model": "Modely",
+      "tools": "Nástroje",
+      "channels": "Kanály",
+      "general": "Obecné"
+    },
+    "loggingOut": "Odhlašování…",
+    "logoutFailed": "Odhlášení se nezdařilo. Zkuste to znovu.",
+    "collapse": "Sbalit navigaci",
+    "expand": "Rozbalit navigaci",
+    "history": "Historie projektů",
+    "searchContent": "Hledat v obsahu konverzací",
+    "searchShortcut": "Hledat v konverzacích (Ctrl/⌘+Shift+F)",
+    "closeSearch": "Zavřít vyhledávání v konverzacích",
+    "searchResults": "Výsledky hledání v konverzacích",
+    "sessionActions": "Akce pro „{{title}}“",
+    "groupConversation": "Seskupit s další konverzací",
+    "removeFromGroup": "Odebrat ze skupiny",
+    "groupTarget": "Vyberte další konverzaci do skupiny.",
+    "groupFailed": "Vyberte jinou konverzaci. Skupina může obsahovat nejvýše čtyři.",
+    "loadMore": "Načíst další konverzace",
+    "rawConfig": "Surová konfigurace",
+    "channelEnabled": "Povoleno v nastavení",
+    "channelDisabled": "Zakázáno",
+    "channelUnknown": "Neznámý stav",
+    "channelAllowList": "Seznam povolených odesílatelů je nastaven",
+    "channelsUnavailable": "Kanály se nepodařilo načíst.",
+    "noChannels": "Žádné kanály nejsou dostupné.",
+    "noChannelSync": "Historie konverzací zde není dostupná. Výběrem kanálu otevřete jeho nastavení."
   },
   "cron": {
     "gatewayUnavailable": "Gateway není spuštěna",
@@ -59,6 +121,31 @@
     "errorNetwork": "Chyba sítě. Zkuste to znovu."
   },
   "chat": {
+    "workspace": {
+      "table": "Tabulka konverzace",
+      "overview": "Přehled konverzace",
+      "openOverview": "Otevřít přehled konverzace",
+      "closeOverview": "Skrýt přehled konverzace",
+      "emptyOverview": "V této konverzaci zatím není žádná aktivita k zobrazení.",
+      "loading": "Načítání konverzace…",
+      "input": "Zpráva v konverzaci",
+      "files": "Soubory použité nástroji",
+      "moreFiles": "Zobrazit další soubory",
+      "relatedChats": "Související konverzace",
+      "agent": "Aktivita agenta",
+      "execution": "Aktivita nástrojů",
+      "moreTools": "Zobrazit další volání nástrojů",
+      "status": {
+        "ready": "Připraveno",
+        "working": "Zpracovává se",
+        "offline": "Odpojeno",
+        "connecting": "Připojování",
+        "error": "Chyba připojení",
+        "modelLoading": "Načítání modelů",
+        "modelLoadError": "Modely nejsou dostupné",
+        "modelNeeded": "Vyberte model"
+      }
+    },
     "welcome": "Jak vám mohu dnes pomoci?",
     "welcomeDesc": "Zeptejte se mě na počasí, nastavení nebo jiné úkoly. Jsem tu, abych vám pomohl.",
     "placeholder": "Napište zprávu...",
@@ -163,7 +250,7 @@
     "noHistory": "Zatím žádná historie chatu",
     "historyLoadFailed": "Načtení historie chatu selhalo",
     "historyOpenFailed": "Otevření historie chatu selhalo",
-    "searchPlaceholder": "Hledat v konverzacích...",
+    "searchPlaceholder": "Hledat v konverzacích…",
     "searchNoResults": "Žádné odpovídající zprávy",
     "searchFailed": "Vyhledávání selhalo",
     "searchTruncated": "Výsledky jsou neúplné. Upřesněte hledání.",
@@ -350,6 +437,10 @@
         "restart": "Restartovat gateway"
       },
       "status": {
+        "running": "V provozu",
+        "stopped": "Zastaveno",
+        "unknown": "Stav není dostupný",
+        "error": "Chyba gateway",
         "starting": "Spouštění gateway...",
         "restarting": "Restartování gateway...",
         "stopping": "Zastavování gateway..."
@@ -1504,11 +1595,11 @@
     },
     "gateway": {
       "title": "Spusťte gateway",
-      "description": "Po nastavení modelů klikněte na tlačítko „Spustit gateway“ dole v postranním panelu pro zahájení chatu s AI."
+      "description": "V nabídce Další akce na liště můžete zkontrolovat stav gateway, spustit ji nebo zastavit."
     },
     "docs": {
       "title": "Zobrazit dokumentaci",
-      "description": "Potřebujete další pomoc? Klikněte na tlačítko dokumentace dole v postranním panelu pro zobrazení podrobných průvodců a dokumentace ke konfiguraci."
+      "description": "V nabídce Další akce na liště otevřete dokumentaci s návody a nastavením."
     }
   },
   "commandPalette": {

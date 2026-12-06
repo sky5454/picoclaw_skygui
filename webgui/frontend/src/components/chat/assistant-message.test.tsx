@@ -9,6 +9,14 @@ vi.mock("react-i18next", async (importOriginal) => ({
 }))
 
 describe("AssistantMessage activity", () => {
+  it("preserves table semantics inside a keyboard-accessible scrolling region", () => {
+    render(<AssistantMessage content={"| Header |\n| --- |\n| Long value |"} />)
+    const scrollTarget = screen.getByRole("region", { name: "chat.workspace.table" })
+    expect(scrollTarget).toHaveAttribute("tabindex", "0")
+    expect(scrollTarget).toContainElement(screen.getByRole("table"))
+    expect(screen.getByRole("columnheader", { name: "Header" })).toBeVisible()
+  })
+
   it("expands reasoning details", () => {
     render(<AssistantMessage kind="thought" content="Full reasoning details" />)
 
@@ -52,6 +60,37 @@ describe("AssistantMessage activity", () => {
     expect(
       screen.getByRole("button", { name: /Read file a.txt/ }),
     ).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("uses a local icon for web tools and exposes the site only as an explicit link", () => {
+    render(
+      <AssistantMessage
+        content=""
+        kind="tool_calls"
+        toolCalls={[
+          {
+            id: "web-1",
+            function: {
+              name: "web_fetch",
+              arguments: '{"url":"https://example.test/guide"}',
+            },
+          },
+        ]}
+      />,
+    )
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+    expect(document.querySelector("img")).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: /https:\/\/example.test/ }),
+    )
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      "https://example.test/guide",
+    )
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "rel",
+      "noreferrer noopener",
+    )
   })
 
   it("renders namespaced plugin tools like other tool calls", () => {

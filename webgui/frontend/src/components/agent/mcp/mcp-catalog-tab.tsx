@@ -268,7 +268,7 @@ function CatalogCard({
   const CategoryIcon = CATEGORY_ICONS[entry.category]
 
   return (
-    <Card className="border-border/40 hover:border-border/80 gap-0 py-0 shadow-none transition-all duration-300 hover:-translate-y-[2px] hover:shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] sm:rounded-2xl dark:hover:shadow-[0_4px_20px_-4px_rgba(255,255,255,0.02)]">
+    <Card className="border-border/40 hover:border-border/80 gap-0 py-0 shadow-none transition-all duration-300 hover:-translate-y-[2px] hover:shadow-[0_4px_20px_-4px_oklch(0_0_none_/_0.05)] sm:rounded-2xl dark:hover:shadow-[0_4px_20px_-4px_oklch(1_0_none_/_0.02)]">
       <CardContent className="flex h-full flex-col gap-4 px-5 py-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">

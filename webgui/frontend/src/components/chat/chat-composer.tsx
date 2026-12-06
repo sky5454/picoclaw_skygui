@@ -1,7 +1,5 @@
 import {
-  IconArrowUp,
   IconFileText,
-  IconMicrophone,
   IconPlayerStop,
   IconPlus,
   IconX,
@@ -13,6 +11,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -27,6 +26,7 @@ import { ContextUsageRing } from "@/components/chat/context-usage-ring"
 import { PendingFollowUpOverlay } from "@/components/chat/pending-follow-up-overlay"
 import { SlashCommandPalette } from "@/components/chat/slash-command-palette"
 import { Button } from "@/components/ui/button"
+import { WorkbenchIcon } from "@/components/workbench-icon"
 import {
   AudioAttachmentTooLargeError,
   MAX_AUDIO_ATTACHMENT_BYTES,
@@ -66,6 +66,8 @@ export type ChatInputDisabledReason =
   | "websocketConnecting"
   | "websocketDisconnected"
   | "websocketError"
+  | "modelLoading"
+  | "modelLoadError"
   | "noDefaultModel"
 
 interface ChatComposerProps {
@@ -82,6 +84,7 @@ interface ChatComposerProps {
   onSend: () => void
   onStop: () => void
   onSendAudio: (attachment: ChatAttachment) => boolean
+  onBeginAudioAttachment?: () => { signal: AbortSignal; finish: () => void }
   pendingFollowUps: PendingFollowUp[]
   onSteerFollowUp: (id: string) => void
   onRemoveFollowUp: (id: string) => void
@@ -121,6 +124,7 @@ export function ChatComposer({
   onSend,
   onStop,
   onSendAudio,
+  onBeginAudioAttachment,
   pendingFollowUps,
   onSteerFollowUp,
   onRemoveFollowUp,
@@ -143,6 +147,7 @@ export function ChatComposer({
   const composingRef = useRef(false)
   const surfaceRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const errorId = useId()
   const moveCaretToEndRef = useRef(false)
   const [promptHistoryIndex, setPromptHistoryIndex] = useState<number | null>(
     null,
@@ -173,11 +178,12 @@ export function ChatComposer({
     canInput,
     canSend,
   })
-  const disabledMessage =
-    inputDisabledReason === null
-      ? null
-      : t(`chat.disabledPlaceholder.${inputDisabledReason}`)
-  const placeholder = disabledMessage ?? t("chat.placeholder")
+  const disabledMessage = inputDisabledReason === "modelLoadError"
+    ? t("models.loadError")
+    : inputDisabledReason === "gatewayError" || inputDisabledReason === "websocketError"
+      ? t(`chat.disabledPlaceholder.${inputDisabledReason}`)
+      : undefined
+  const placeholder = canInput ? t("chat.placeholder") : ""
 
   const paletteEntries = useMemo<SlashPaletteEntry[]>(
     () =>
@@ -296,10 +302,12 @@ export function ChatComposer({
     if (finishingRecordingRef.current) return
     finishingRecordingRef.current = true
     setIsFinishingRecording(true)
+    const operation = onBeginAudioAttachment?.()
     try {
       const recorded = await stopRecording()
-      if (!recorded) return
+      if (!recorded || operation?.signal.aborted) return
       const attachment = await buildAudioAttachment(recorded)
+      if (operation?.signal.aborted || !surfaceRef.current?.isConnected) return
       if (!onSendAudio(attachment)) {
         toast.error(t("chat.audioSendFailed"))
       }
@@ -311,10 +319,11 @@ export function ChatComposer({
         toast.error(t("chat.recordingFailed"))
       }
     } finally {
+      operation?.finish()
       finishingRecordingRef.current = false
       setIsFinishingRecording(false)
     }
-  }, [onSendAudio, stopRecording, t])
+  }, [onBeginAudioAttachment, onSendAudio, stopRecording, t])
 
   useEffect(() => {
     if (!isRecording || recordingElapsedMs < MAX_AUDIO_RECORDING_MS) return
@@ -439,12 +448,12 @@ export function ChatComposer({
   }
 
   return (
-    <div className="pointer-events-none relative z-10 mt-0 shrink-0 bg-[var(--conversation-background)] px-4 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:px-8 md:pb-4 lg:px-24 xl:px-48">
-      <div className="pointer-events-auto mx-auto flex max-w-[49.5rem] flex-col items-end">
+    <div className="pc-chat-composer pointer-events-none relative z-10 mt-0 shrink-0 bg-[var(--conversation-background)] px-4 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:px-8 md:pb-4 lg:px-24 xl:px-48">
+      <div className="pc-chat-composer__measure pointer-events-auto mx-auto flex flex-col items-end">
         <div
           ref={surfaceRef}
           className={cn(
-            "bg-muted/60 dark:bg-muted border-border relative flex w-full flex-col rounded-3xl border p-3 shadow-none transition-colors",
+            "pc-chat-composer__surface bg-muted/60 dark:bg-muted border-border relative flex w-full flex-col rounded-3xl border p-3 shadow-none transition-colors",
             isDragActive &&
               "dark:border-brand/70 dark:bg-brand/10 border-violet-400/70 bg-violet-500/10",
           )}
@@ -517,6 +526,11 @@ export function ChatComposer({
             />
           )}
 
+          {disabledMessage && (
+            <p id={errorId} role="alert" className="text-destructive px-1 text-sm">
+              {disabledMessage}
+            </p>
+          )}
           <TextareaAutosize
             ref={textareaRef}
             value={input}
@@ -529,9 +543,12 @@ export function ChatComposer({
             }}
             onPaste={onPaste}
             onKeyDown={handleKeyDown}
+            name="message"
+            autoComplete="off"
+            aria-label={t("chat.workspace.input")}
+            aria-describedby={disabledMessage ? errorId : undefined}
             placeholder={placeholder}
             disabled={!canInput}
-            title={disabledMessage || undefined}
             className={cn(
               "placeholder:text-muted-foreground/65 dark:placeholder:text-muted-foreground/80 max-h-[160px] min-h-[40px] resize-none border-0 bg-transparent px-1 py-1.5 text-[15px] shadow-none transition-colors focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent",
               !canInput && "cursor-not-allowed",
@@ -581,7 +598,7 @@ export function ChatComposer({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="pc-chat-composer__trailing flex min-w-0 items-center gap-1.5">
               {contextUsage && (
                 <ContextUsageRing
                   usage={contextUsage}
@@ -621,7 +638,7 @@ export function ChatComposer({
                   {isRecording ? (
                     <IconPlayerStop className="size-4" />
                   ) : (
-                    <IconMicrophone className="size-4" />
+                    <WorkbenchIcon name="voice" className="size-4" />
                   )}
                 </Button>
               ) : null}
@@ -647,7 +664,7 @@ export function ChatComposer({
                     disabled={!canSend || isRecording}
                     aria-label={t("chat.sendMessage")}
                   >
-                    <IconArrowUp className="size-4" />
+                    <WorkbenchIcon name="send" className="size-4" />
                   </Button>
                 </span>
               ) : null}

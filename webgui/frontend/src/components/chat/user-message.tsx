@@ -68,10 +68,11 @@ export const UserMessage = memo(function UserMessage({
       {hasText && (
         <div className="max-w-[70%]">
           <div
+            data-command={isCommand || undefined}
             className={cn(
-              "wrap-break-word whitespace-pre-wrap",
+              "pc-chat-user-bubble wrap-break-word whitespace-pre-wrap",
               isCommand
-                ? "rounded-xl border border-zinc-200 bg-transparent px-4 py-3 font-mono text-[14px] text-zinc-800 dark:border-zinc-800/60 dark:bg-[#121212] dark:text-zinc-200 dark:shadow-sm"
+                ? "rounded-xl border border-zinc-200 bg-transparent px-4 py-3 font-mono text-[14px] text-zinc-800 dark:border-zinc-800/60 dark:bg-[oklch(0.1822037_0_none)] dark:text-zinc-200 dark:shadow-sm"
                 : "bg-muted text-foreground rounded-2xl rounded-tr-sm px-5 py-3 text-[17px] leading-[1.75]",
             )}
           >
@@ -124,7 +125,7 @@ export const UserMessage = memo(function UserMessage({
                   key={`${attachment.url}-${index}`}
                   href={attachment.url}
                   download={attachment.filename}
-                  className={`${className} dark:hover:border-brand/40 hover:border-violet-500/40`}
+                  className={`${className} hover:border-primary/45`}
                 >
                   {card}
                 </a>

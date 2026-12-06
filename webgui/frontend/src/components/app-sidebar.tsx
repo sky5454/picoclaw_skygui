@@ -1,54 +1,27 @@
-import { IconChevronRight } from "@tabler/icons-react"
-import {
-  IconAtom,
-  IconChevronsDown,
-  IconChevronsUp,
-  IconClock,
-  IconKey,
-  IconListDetails,
-  IconLoader2,
-  IconMessageCircle,
-  IconPlugConnected,
-  IconPlus,
-  IconSearch,
-  IconSettings,
-  IconSparkles,
-  IconTools,
-  IconTrash,
-  IconUsers,
-  IconX,
-} from "@tabler/icons-react"
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
+import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { useAtom, useAtomValue, useSetAtom } from "jotai"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 
 import type { SessionSummary } from "@/api/sessions"
-import { AppSidebarControls } from "@/components/app-sidebar-controls"
 import { DeleteSessionDialog } from "@/components/chat/delete-session-dialog"
-import { Button } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuAction,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  useSidebar,
-} from "@/components/ui/sidebar"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { WorkbenchIcon } from "@/components/workbench-icon"
+import { NavigationResizeHandle } from "@/components/workbench-navigation-resize"
+import { WorkbenchSettingsNavigation } from "@/components/workbench-settings-navigation"
+import { clearConversationWork } from "@/features/chat/conversation-work"
 import {
   mergeSplitConversations,
   removeSplitConversation,
@@ -57,7 +30,6 @@ import { usePicoChat } from "@/hooks/use-pico-chat"
 import { useSessionHistory } from "@/hooks/use-session-history"
 import { useSessionSearch } from "@/hooks/use-session-search"
 import { useSidebarChannels } from "@/hooks/use-sidebar-channels"
-import { cn } from "@/lib/utils"
 import {
   pendingScrollTargetAtom,
   sessionRunningAtom,
@@ -67,43 +39,18 @@ import {
   unreadSessionIdsAtom,
 } from "@/store/chat"
 
-interface NavItem {
-  title: string
-  url: string
-  icon: React.ComponentType<{ className?: string }>
-  translateTitle?: boolean
-}
-
-interface NavGroup {
-  label: string
-  defaultOpen: boolean
-  items: NavItem[]
-  isChannelsGroup?: boolean
-}
-
-const baseNavGroups: Omit<NavGroup, "items">[] = [
-  {
-    label: "navigation.model_group",
-    defaultOpen: true,
-  },
-  {
-    label: "navigation.agent_group",
-    defaultOpen: true,
-  },
-  {
-    label: "navigation.services",
-    defaultOpen: true,
-  },
-]
+import "./workbench-navigation.css"
 
 const SESSION_DRAG_TYPE = "application/x-picoclaw-session"
-const SIDEBAR_ICON_WIDTH = 48
-const MIN_SIDEBAR_WIDTH = 184
-const MAX_SIDEBAR_WIDTH = 560
 
-interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
-  sidebarWidth: number
-  onSidebarWidthChange: React.Dispatch<React.SetStateAction<number>>
+export type WorkbenchNavigationScope =
+  "workspace" | "model" | "tools" | "channels" | "general"
+
+interface WorkbenchNavigationProps {
+  scope: WorkbenchNavigationScope
+  onOpenWorkspace: () => void
+  onCollapse: () => void
+  onResize?: (width: number) => void
 }
 
 function splitGroupKey(group: string[]) {
@@ -128,76 +75,92 @@ function splitSnippetMatch(
 function SessionStatusIndicator({
   isRunning,
   isUnread,
-  className,
 }: {
   isRunning: boolean
   isUnread: boolean
-  className?: string
 }) {
   const { t } = useTranslation()
-  if (!isRunning && !isUnread) {
-    return null
-  }
+  if (!isRunning && !isUnread) return null
 
   const label = isRunning
     ? t("chat.sessionRunning", { defaultValue: "Generating response" })
     : t("chat.sessionUnread", { defaultValue: "Unread update" })
-
   return (
     <span
       role="status"
       aria-label={label}
       title={label}
-      className={cn(
-        "flex size-4 shrink-0 items-center justify-center",
-        className,
-      )}
-    >
-      {isRunning ? (
-        <IconLoader2
-          aria-hidden="true"
-          className="dark:text-brand size-3.5 animate-spin text-violet-500"
-        />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="size-2 rounded-full bg-emerald-500"
-        />
-      )}
-    </span>
+      className="pc-navigation-status"
+      data-running={isRunning || undefined}
+    />
   )
 }
 
-export function AppSidebar({
-  sidebarWidth,
-  onSidebarWidthChange,
-  ...props
-}: AppSidebarProps) {
-  const routerState = useRouterState()
-  const { i18n, t } = useTranslation()
-  const { isMobile, setOpen, setOpenMobile, state: sidebarState } = useSidebar()
-  const currentPath = routerState.location.pathname
-  const showSessionHistory = isMobile || sidebarState === "expanded"
+function handleSessionDragOver(event: React.DragEvent<HTMLElement>) {
+  if (!event.dataTransfer.types.includes(SESSION_DRAG_TYPE)) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = "move"
+}
+
+function sessionDragProps(
+  id: string,
+  onDrop: (sourceId: string, targetId: string, origin: HTMLElement) => void,
+) {
+  return {
+    draggable: true,
+    onDragStart(event: React.DragEvent<HTMLElement>) {
+      event.dataTransfer.setData(SESSION_DRAG_TYPE, id)
+      event.dataTransfer.effectAllowed = "move"
+    },
+    onDragOver: handleSessionDragOver,
+    onDrop(event: React.DragEvent<HTMLElement>) {
+      if (!event.dataTransfer.types.includes(SESSION_DRAG_TYPE)) return
+      event.preventDefault()
+      const sourceId = event.dataTransfer.getData(SESSION_DRAG_TYPE)
+      if (sourceId) onDrop(sourceId, id, event.currentTarget)
+    },
+  }
+}
+
+export function WorkbenchNavigation({
+  scope,
+  onOpenWorkspace,
+  onCollapse,
+  onResize,
+}: WorkbenchNavigationProps) {
+  const { t, i18n } = useTranslation()
+  const currentPath = useRouterState({
+    select: (state) => state.location.pathname,
+  })
+  const navigate = useNavigate()
+  const isWorkspace = scope === "workspace"
   const { activeSessionId, isTyping, messages, newChat, switchSession } =
     usePicoChat()
   const [splitGroups, setSplitGroups] = useAtom(splitConversationsAtom)
   const setSessionTitles = useSetAtom(sessionTitlesAtom)
   const setPendingScrollTarget = useSetAtom(pendingScrollTargetAtom)
-  const navigate = useNavigate()
-  const sessionSearch = useSessionSearch()
-  const splitSessionStates = useAtomValue(splitSessionStatesAtom)
   const sessionRunning = useAtomValue(sessionRunningAtom)
+  const splitSessionStates = useAtomValue(splitSessionStatesAtom)
   const unreadSessionIds = useAtomValue(unreadSessionIdsAtom)
+  const sessionSearch = useSessionSearch()
+  const setSearchQuery = sessionSearch.setQuery
+  const [searchOpen, setSearchOpen] = React.useState(false)
+  const [searchHintOpen, setSearchHintOpen] = React.useState(false)
+  const [channelsOpen, setChannelsOpen] = React.useState(true)
+  const [historyOpen, setHistoryOpen] = React.useState(true)
   const [expandedSplitId, setExpandedSplitId] = React.useState<string | null>(
     null,
   )
+  const [groupSourceId, setGroupSourceId] = React.useState<string | null>(null)
+  const [groupError, setGroupError] = React.useState(false)
   const [pendingDeleteSession, setPendingDeleteSession] =
     React.useState<SessionSummary | null>(null)
-  const sidebarResizeRef = React.useRef<{
-    pointerId: number
-    x: number
-    width: number
-  } | null>(null)
+  const navRef = React.useRef<HTMLElement>(null)
+  const searchInputRef = React.useRef<HTMLInputElement>(null)
+  const searchTriggerRef = React.useRef<HTMLButtonElement>(null)
+  const searchJumpRef = React.useRef(false)
+  const previousSearchScope = React.useRef(isWorkspace)
+  const navigationId = React.useId()
   const {
     sessions,
     hasMore,
@@ -212,6 +175,16 @@ export function AppSidebar({
     onDeletedActiveSession: newChat,
   })
   const latestMessageId = messages[messages.length - 1]?.id
+  const channelCatalog = useSidebarChannels({
+    active: isWorkspace || scope === "channels",
+    workspace: isWorkspace,
+    refreshKey: currentPath,
+    t,
+  })
+
+  React.useEffect(() => {
+    if (isWorkspace) void loadSessions(true)
+  }, [activeSessionId, isWorkspace, latestMessageId, loadSessions])
 
   React.useEffect(() => {
     setSessionTitles(
@@ -219,725 +192,612 @@ export function AppSidebar({
     )
   }, [sessions, setSessionTitles])
 
-  const sessionById = React.useMemo(
-    () => new Map(sessions.map((session) => [session.id, session])),
-    [sessions],
-  )
-  const isSessionRunning = (sessionId: string) => {
-    if (sessionId === activeSessionId) {
-      return isTyping || (sessionRunning[sessionId] ?? false)
-    }
-    return (
-      (splitSessionStates[sessionId]?.isTyping ?? false) ||
-      (sessionRunning[sessionId] ?? false)
-    )
-  }
-  const visibleSplitGroups = React.useMemo(
-    () =>
-      splitGroups
-        .map((group) => ({
-          ids: group,
-          sessions: group
-            .map((id) => sessionById.get(id))
-            .filter((session) => session !== undefined),
-        }))
-        .filter((group) => group.sessions.length > 0),
-    [sessionById, splitGroups],
-  )
-  const splitGroupBySession = React.useMemo(() => {
-    const lookup = new Map<string, (typeof visibleSplitGroups)[number]>()
-    for (const group of visibleSplitGroups) {
-      for (const session of group.sessions) lookup.set(session.id, group)
-    }
-    return lookup
-  }, [visibleSplitGroups])
-
   React.useEffect(() => {
     const group = splitGroups.find((item) => item.includes(activeSessionId))
     if (group) setExpandedSplitId(splitGroupKey(group))
   }, [activeSessionId, splitGroups])
 
-  const handleSessionDrop = (
-    event: React.DragEvent<HTMLButtonElement | HTMLAnchorElement>,
-    targetId: string,
-  ) => {
-    if (!event.dataTransfer.types.includes(SESSION_DRAG_TYPE)) return
-    event.preventDefault()
-    const sourceId = event.dataTransfer.getData(SESSION_DRAG_TYPE)
-    if (!sourceId) return
-
-    const nextGroups = mergeSplitConversations(splitGroups, sourceId, targetId)
-    if (nextGroups === splitGroups) return
-    setSplitGroups(nextGroups)
-    const group = nextGroups.find((item) => item.includes(targetId))
-    if (group) setExpandedSplitId(splitGroupKey(group))
-    void switchSession(targetId)
-  }
-
-  const handleSessionDragOver = (
-    event: React.DragEvent<HTMLButtonElement | HTMLAnchorElement>,
-  ) => {
-    if (!event.dataTransfer.types.includes(SESSION_DRAG_TYPE)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = "move"
-  }
-
-  const renderSessionLink = (session: (typeof sessions)[number]) => (
-    <Link
-      to="/"
-      onClick={() => {
-        if (session.id !== activeSessionId) void switchSession(session.id)
-        handleNavItemClick()
-      }}
-      draggable
-      onDragStart={(event) => {
-        event.dataTransfer.setData(SESSION_DRAG_TYPE, session.id)
-        event.dataTransfer.effectAllowed = "move"
-      }}
-      onDragOver={handleSessionDragOver}
-      onDrop={(event) => handleSessionDrop(event, session.id)}
-    >
-      <IconMessageCircle className="size-4 shrink-0 opacity-70" />
-      <span className="min-w-0 flex-1 truncate">
-        {session.title || t("chat.newChat")}
-      </span>
-      <SessionStatusIndicator
-        className="ml-auto"
-        isRunning={isSessionRunning(session.id)}
-        isUnread={unreadSessionIds.has(session.id)}
-      />
-    </Link>
-  )
+  const revealSearch = React.useCallback(() => {
+    onOpenWorkspace()
+    setSearchOpen(true)
+    // The open panel may already have an input, such as when reusing the shortcut.
+    window.requestAnimationFrame(() => searchInputRef.current?.focus())
+  }, [onOpenWorkspace])
 
   React.useEffect(() => {
-    if (showSessionHistory) {
-      void loadSessions(true)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.altKey ||
+        !event.shiftKey ||
+        !(event.ctrlKey || event.metaKey) ||
+        event.key.toLowerCase() !== "f"
+      ) {
+        return
+      }
+      event.preventDefault()
+      revealSearch()
     }
-  }, [activeSessionId, latestMessageId, loadSessions, showSessionHistory])
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [revealSearch])
 
-  const {
-    channelItems,
-    hasMoreChannels,
-    showAllChannels,
-    toggleShowAllChannels,
-  } = useSidebarChannels({
-    language: (i18n.resolvedLanguage ?? i18n.language ?? "").toLowerCase(),
-    t,
-  })
-
-  const handleNavItemClick = React.useCallback(() => {
-    if (isMobile) {
-      setOpenMobile(false)
+  React.useEffect(() => {
+    if (previousSearchScope.current && !isWorkspace) {
+      setSearchOpen(false)
+      setSearchQuery("")
     }
-  }, [isMobile, setOpenMobile])
+    previousSearchScope.current = isWorkspace
+  }, [isWorkspace, setSearchQuery])
 
-  const handleSearchResultClick = (result: {
-    session_id: string
-    message_index: number
-  }) => {
+  const sessionById = React.useMemo(
+    () => new Map(sessions.map((session) => [session.id, session])),
+    [sessions],
+  )
+  const newChatTitle = t("chat.newChat")
+  const sessionTitleCounts = React.useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const session of sessions) {
+      const title = session.title?.trim().normalize() || newChatTitle
+      counts.set(title, (counts.get(title) ?? 0) + 1)
+    }
+    return counts
+  }, [newChatTitle, sessions])
+  const locale = i18n.resolvedLanguage || i18n.language
+  const updatedTime = React.useMemo(
+    () => ({
+      compact: new Intl.DateTimeFormat(locale, {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }),
+      full: new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeStyle: "medium",
+      }),
+    }),
+    [locale],
+  )
+  const getSessionLabel = (session: SessionSummary) => {
+    const title = session.title?.trim().normalize() || newChatTitle
+    if ((sessionTitleCounts.get(title) ?? 0) < 2)
+      return { title, fullTitle: title }
+    const date = new Date(session.updated)
+    if (Number.isNaN(date.getTime())) return { title, fullTitle: title }
+    const update = t("workbenchNavigation.updatedLabel", {
+      time: updatedTime.full.format(date),
+    })
+    return {
+      title,
+      fullTitle: `${title} · ${update}`,
+      dateLabel: updatedTime.compact.format(date),
+    }
+  }
+
+  const splitGroupBySession = React.useMemo(() => {
+    const lookup = new Map<
+      string,
+      { ids: string[]; sessions: SessionSummary[] }
+    >()
+    for (const ids of splitGroups) {
+      const members = ids
+        .map((id) => sessionById.get(id))
+        .filter((session) => session !== undefined)
+      const group = { ids, sessions: members }
+      for (const member of members) lookup.set(member.id, group)
+    }
+    return lookup
+  }, [sessionById, splitGroups])
+
+  const isSessionRunning = (sessionId: string) =>
+    (sessionRunning[sessionId] ?? false) ||
+    (sessionId === activeSessionId
+      ? isTyping
+      : (splitSessionStates[sessionId]?.isTyping ?? false))
+
+  const closeOverlayNavigation = (origin: HTMLElement) => {
+    if (
+      getComputedStyle(origin).getPropertyValue("--pc-nav-mode").trim() ===
+      "overlay"
+    ) {
+      onCollapse()
+    }
+  }
+
+  const closeSearch = () => {
+    sessionSearch.clear()
+    setSearchOpen(false)
+  }
+
+  const openSession = (sessionId: string, origin: HTMLElement) => {
+    onOpenWorkspace()
+    if (sessionId !== activeSessionId) void switchSession(sessionId)
+    closeOverlayNavigation(origin)
+  }
+
+  const groupSessions = (
+    sourceId: string,
+    targetId: string,
+    origin: HTMLElement,
+  ) => {
+    if (!sessionById.has(sourceId)) return
+    const nextGroups = mergeSplitConversations(splitGroups, sourceId, targetId)
+    if (nextGroups === splitGroups) {
+      setGroupError(true)
+      return
+    }
+    setSplitGroups(nextGroups)
+    setGroupError(false)
+    setGroupSourceId(null)
+    const group = nextGroups.find((item) => item.includes(targetId))
+    if (group) setExpandedSplitId(splitGroupKey(group))
+    openSession(targetId, origin)
+    void navigate({ to: "/" })
+    const navigation = origin.closest("nav")
+    if (navigation) {
+      window.requestAnimationFrame(() => {
+        const rows =
+          navigation.querySelectorAll<HTMLElement>("[data-session-id]")
+        const row = Array.from(rows).find(
+          (item) => item.dataset.sessionId === targetId,
+        )
+        row?.focus({ preventScroll: true })
+      })
+    }
+  }
+
+  const groupOrOpenSession = (origin: HTMLElement, id: string) => {
+    if (groupSourceId) {
+      groupSessions(groupSourceId, id, origin)
+      return
+    }
+    openSession(id, origin)
+  }
+
+  const handleSearchResultClick = (
+    result: {
+      session_id: string
+      message_index: number
+    },
+    origin: HTMLElement,
+  ) => {
     setPendingScrollTarget({
       sessionId: result.session_id,
       messageIndex: result.message_index,
     })
-    if (result.session_id !== activeSessionId) {
-      void switchSession(result.session_id)
-    }
-    handleNavItemClick()
+    searchJumpRef.current = true
+    closeSearch()
+    openSession(result.session_id, searchTriggerRef.current ?? origin)
     void navigate({ to: "/" })
   }
 
-  const handleSidebarResize = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = sidebarResizeRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    const max = Math.min(MAX_SIDEBAR_WIDTH, window.innerWidth * 0.55)
-    const width = drag.width + event.clientX - drag.x
-    const expanded = width > MIN_SIDEBAR_WIDTH
-    if (expanded !== (sidebarState === "expanded")) setOpen(expanded)
-    if (width > MIN_SIDEBAR_WIDTH) {
-      onSidebarWidthChange(Math.min(max, width))
-    }
-  }
-
-  const navGroups: NavGroup[] = React.useMemo(() => {
-    return [
-      {
-        ...baseNavGroups[0],
-        items: [
-          {
-            title: "navigation.models",
-            url: "/models",
-            icon: IconAtom,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.credentials",
-            url: "/credentials",
-            icon: IconKey,
-            translateTitle: true,
-          },
-        ],
-      },
-      {
-        label: "navigation.channels_group",
-        defaultOpen: true,
-        items: channelItems.map((item) => ({
-          title: item.title,
-          url: item.url,
-          icon: item.icon,
-          translateTitle: false,
-        })),
-        isChannelsGroup: true,
-      },
-      {
-        ...baseNavGroups[1],
-        items: [
-          {
-            title: "navigation.hub",
-            url: "/agent/hub",
-            icon: IconSearch,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.skills",
-            url: "/agent/skills",
-            icon: IconSparkles,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.tools",
-            url: "/agent/tools",
-            icon: IconTools,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.subagents",
-            url: "/agent/subagents",
-            icon: IconUsers,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.mcp",
-            url: "/agent/mcp",
-            icon: IconPlugConnected,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.cron",
-            url: "/agent/cron",
-            icon: IconClock,
-            translateTitle: true,
-          },
-        ],
-      },
-      {
-        ...baseNavGroups[2],
-        items: [
-          {
-            title: "navigation.config",
-            url: "/config",
-            icon: IconSettings,
-            translateTitle: true,
-          },
-          {
-            title: "navigation.logs",
-            url: "/logs",
-            icon: IconListDetails,
-            translateTitle: true,
-          },
-        ],
-      },
-    ]
-  }, [channelItems])
-
-  return (
-    <Sidebar
-      {...props}
-      collapsible="icon"
-      className="border-sidebar-border bg-sidebar border-r"
-    >
-      <SidebarHeader className="px-4 pt-3 pb-2 group-data-[collapsible=icon]:px-2">
-        <Link
-          to="/"
-          onClick={handleNavItemClick}
-          aria-label="PicoClaw"
-          className="flex h-8 w-full items-center overflow-hidden"
+  const renderSession = (session: SessionSummary, grouped: boolean) => {
+    const { title, fullTitle, dateLabel } = getSessionLabel(session)
+    const isCurrent = currentPath === "/" && session.id === activeSessionId
+    const isGroupSource = groupSourceId === session.id
+    return (
+      <li className="pc-navigation-session" key={session.id}>
+        <button
+          type="button"
+          className="pc-navigation-row pc-navigation-session-link"
+          title={fullTitle}
+          aria-label={dateLabel ? fullTitle : undefined}
+          aria-current={isCurrent ? "page" : undefined}
+          data-group-source={isGroupSource || undefined}
+          data-session-id={session.id}
+          onClick={(event) =>
+            groupOrOpenSession(event.currentTarget, session.id)
+          }
+          {...sessionDragProps(session.id, groupSessions)}
         >
-          <img
-            className="h-auto w-36 shrink-0 object-left group-data-[collapsible=icon]:h-6 group-data-[collapsible=icon]:w-[115px] group-data-[collapsible=icon]:max-w-none"
-            src="/logo_with_text.png"
-            alt="PicoClaw"
+          <WorkbenchIcon name="drag-dot" className="pc-navigation-drag-icon" />
+          <span className="pc-navigation-label">{title}</span>
+          {dateLabel && (
+            <time
+              className="pc-navigation-session-date"
+              dateTime={session.updated}
+            >
+              {dateLabel}
+            </time>
+          )}
+          <SessionStatusIndicator
+            isRunning={isSessionRunning(session.id)}
+            isUnread={unreadSessionIds.has(session.id)}
           />
-        </Link>
-      </SidebarHeader>
-      <SidebarContent className="bg-sidebar">
-        <div className="px-4 pb-3 group-data-[collapsible=icon]:px-1">
-          <Button
-            asChild
-            variant="outline"
-            className="bg-background h-10 w-full justify-start gap-2.5 rounded-xl shadow-none group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
-          >
-            <Link
-              to="/"
-              aria-label={t("chat.newChat")}
-              title={t("chat.newChat")}
-              onClick={() => {
-                newChat()
-                handleNavItemClick()
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="pc-navigation-icon-button pc-navigation-session-menu"
+              aria-label={t("workbenchNavigation.sessionActions", {
+                title: fullTitle,
+              })}
+            >
+              <WorkbenchIcon name="more" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onSelect={() => {
+                setGroupSourceId(session.id)
+                setGroupError(false)
               }}
             >
-              <IconPlus className="size-4" />
-              <span className="group-data-[collapsible=icon]:hidden">
-                {t("chat.newChat")}
-              </span>
-            </Link>
-          </Button>
-        </div>
-        {showSessionHistory && (
-          <Collapsible defaultOpen className="group/collapsible mb-1">
-            <SidebarGroup className="px-2 py-0">
-              <SidebarGroupLabel asChild>
-                <CollapsibleTrigger className="text-muted-foreground/80 hover:text-foreground hover:bg-sidebar-accent/70 flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-[11px] font-semibold tracking-wide uppercase transition-colors">
-                  <span>{t("navigation.chat")}</span>
-                  <IconChevronRight className="size-3.5 opacity-50 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
-                </CollapsibleTrigger>
-              </SidebarGroupLabel>
-              <CollapsibleContent>
-                <div className="px-2 pb-1">
-                  <div className="relative">
-                    <IconSearch className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={sessionSearch.query}
-                      onChange={(event) =>
-                        sessionSearch.setQuery(event.target.value)
-                      }
-                      placeholder={t("chat.searchPlaceholder")}
-                      aria-label={t("chat.searchPlaceholder")}
-                      className="bg-background/60 border-border/60 focus-visible:ring-ring h-8 w-full rounded-lg border pr-7 pl-7 text-xs outline-none focus-visible:ring-1"
-                    />
-                    {sessionSearch.query !== "" && (
-                      <button
-                        type="button"
-                        aria-label={t("chat.searchPlaceholder")}
-                        onClick={sessionSearch.clear}
-                        className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5"
-                      >
-                        <IconX className="size-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {sessionSearch.isActive && (
-                  <div className="max-h-[min(42vh,24rem)] overflow-y-auto">
-                    <SidebarMenu>
-                      {sessionSearch.isSearching &&
-                      sessionSearch.results.length === 0 ? (
-                        <SidebarMenuItem>
-                          <div className="text-muted-foreground px-3 py-2 text-xs">
-                            {t("chat.loadingMore")}
-                          </div>
-                        </SidebarMenuItem>
-                      ) : sessionSearch.error ? (
-                        <SidebarMenuItem>
-                          <div className="text-muted-foreground px-3 py-2 text-xs">
-                            {t("chat.searchFailed")}
-                          </div>
-                        </SidebarMenuItem>
-                      ) : sessionSearch.results.length === 0 ? (
-                        <SidebarMenuItem>
-                          <div className="text-muted-foreground px-3 py-2 text-xs">
-                            {t("chat.searchNoResults")}
-                          </div>
-                        </SidebarMenuItem>
-                      ) : (
-                        <>
-                          {sessionSearch.results.map((result, index) => {
-                            const { before, match, after } = splitSnippetMatch(
-                              result.snippet,
-                              result.match_start,
-                              result.match_end,
-                            )
-                            return (
-                              <SidebarMenuItem
-                                key={`${result.session_id}-${result.message_index}-${index}`}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleSearchResultClick(result)
-                                  }
-                                  className="hover:bg-sidebar-accent/70 focus-visible:bg-sidebar-accent/70 w-full rounded-lg px-2 py-1.5 text-left outline-none"
-                                >
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-foreground truncate text-xs font-medium">
-                                      {result.title}
-                                    </span>
-                                    <span className="bg-muted/60 text-muted-foreground ml-auto shrink-0 rounded px-1 py-0.5 text-[10px] uppercase">
-                                      {result.role === "user"
-                                        ? t("chat.you", { defaultValue: "You" })
-                                        : t("chat.assistant", {
-                                            defaultValue: "Assistant",
-                                          })}
-                                    </span>
-                                  </div>
-                                  <p className="text-muted-foreground mt-0.5 line-clamp-2 text-xs leading-relaxed">
-                                    {before}
-                                    <mark className="bg-primary/20 text-foreground rounded-sm">
-                                      {match}
-                                    </mark>
-                                    {after}
-                                  </p>
-                                </button>
-                              </SidebarMenuItem>
-                            )
-                          })}
-                          {sessionSearch.truncated && (
-                            <SidebarMenuItem>
-                              <div className="text-muted-foreground px-3 py-1 text-[11px]">
-                                {t("chat.searchTruncated")}
-                              </div>
-                            </SidebarMenuItem>
-                          )}
-                        </>
-                      )}
-                    </SidebarMenu>
-                  </div>
-                )}
-                <SidebarGroupContent
-                  className={`pt-1 ${sessionSearch.isActive ? "hidden" : ""}`}
-                >
-                  <div className="max-h-[min(42vh,24rem)] overflow-y-auto">
-                    <SidebarMenu>
-                      {sessions.length > 0 ? (
-                        sessions.map((session) =>
-                          (() => {
-                            const splitGroup = splitGroupBySession.get(
-                              session.id,
-                            )
-                            if (splitGroup) {
-                              if (splitGroup.sessions[0]?.id !== session.id) {
-                                return null
-                              }
+              {t("workbenchNavigation.groupConversation")}
+            </DropdownMenuItem>
+            {grouped && (
+              <DropdownMenuItem
+                onSelect={() =>
+                  setSplitGroups((groups) =>
+                    removeSplitConversation(groups, session.id),
+                  )
+                }
+              >
+                {t("workbenchNavigation.removeFromGroup")}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => setPendingDeleteSession(session)}
+            >
+              {t("chat.deleteSession")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </li>
+    )
+  }
 
-                              const groupKey = splitGroupKey(splitGroup.ids)
-                              const groupTitle =
-                                (splitGroup.ids.includes(activeSessionId)
-                                  ? sessionById.get(activeSessionId)?.title
-                                  : undefined) ||
-                                splitGroup.sessions[0].title ||
-                                t("chat.newChat")
-                              const groupRunning = splitGroup.sessions.some(
-                                (member) => isSessionRunning(member.id),
-                              )
-                              const groupUnread = splitGroup.sessions.some(
-                                (member) => unreadSessionIds.has(member.id),
-                              )
-
-                              return (
-                                <SidebarMenuItem key={groupKey}>
-                                  <Collapsible
-                                    open={expandedSplitId === groupKey}
-                                    onOpenChange={(open) =>
-                                      setExpandedSplitId(open ? groupKey : null)
-                                    }
-                                    className="group/collapsible"
-                                  >
-                                    <CollapsibleTrigger asChild>
-                                      <SidebarMenuButton
-                                        type="button"
-                                        isActive={splitGroup.ids.includes(
-                                          activeSessionId,
-                                        )}
-                                        tooltip={groupTitle}
-                                        draggable
-                                        onDragStart={(event) => {
-                                          event.dataTransfer.setData(
-                                            SESSION_DRAG_TYPE,
-                                            session.id,
-                                          )
-                                          event.dataTransfer.effectAllowed =
-                                            "move"
-                                        }}
-                                        onDragOver={handleSessionDragOver}
-                                        onDrop={(event) =>
-                                          handleSessionDrop(event, session.id)
-                                        }
-                                        className="text-muted-foreground hover:text-foreground h-9 rounded-lg px-3"
-                                      >
-                                        <IconChevronRight className="size-3.5 transition-transform group-data-[state=open]/collapsible:rotate-90" />
-                                        <span className="min-w-0 flex-1 truncate">
-                                          {groupTitle}
-                                        </span>
-                                        <span className="ml-auto flex shrink-0 items-center gap-1.5">
-                                          <SessionStatusIndicator
-                                            isRunning={groupRunning}
-                                            isUnread={groupUnread}
-                                          />
-                                          <span className="text-muted-foreground text-xs">
-                                            {splitGroup.ids.length}
-                                          </span>
-                                        </span>
-                                      </SidebarMenuButton>
-                                    </CollapsibleTrigger>
-                                    <CollapsibleContent>
-                                      <SidebarMenuSub>
-                                        {splitGroup.sessions.map((member) => (
-                                          <SidebarMenuSubItem key={member.id}>
-                                            <SidebarMenuSubButton
-                                              asChild
-                                              isActive={
-                                                member.id === activeSessionId
-                                              }
-                                              className="pr-8"
-                                            >
-                                              {renderSessionLink(member)}
-                                            </SidebarMenuSubButton>
-                                            <button
-                                              type="button"
-                                              aria-label={t(
-                                                "chat.deleteSession",
-                                              )}
-                                              title={t("chat.deleteSession")}
-                                              onClick={() =>
-                                                setPendingDeleteSession(member)
-                                              }
-                                              className="text-muted-foreground hover:text-destructive focus-visible:text-destructive focus-visible:ring-sidebar-ring absolute top-1 right-1 rounded p-1 focus-visible:ring-2 focus-visible:outline-hidden md:opacity-0 md:group-hover/menu-sub-item:opacity-100 md:focus-visible:opacity-100"
-                                            >
-                                              <IconTrash className="size-3.5" />
-                                            </button>
-                                          </SidebarMenuSubItem>
-                                        ))}
-                                      </SidebarMenuSub>
-                                    </CollapsibleContent>
-                                  </Collapsible>
-                                </SidebarMenuItem>
-                              )
-                            }
-
-                            if (splitGroupBySession.has(session.id)) return null
-
-                            return (
-                              <SidebarMenuItem key={session.id}>
-                                <SidebarMenuButton
-                                  asChild
-                                  isActive={session.id === activeSessionId}
-                                  tooltip={session.title || t("chat.newChat")}
-                                  className="text-muted-foreground hover:text-foreground h-9 rounded-lg px-3"
-                                >
-                                  {renderSessionLink(session)}
-                                </SidebarMenuButton>
-                                <SidebarMenuAction
-                                  showOnHover
-                                  aria-label={t("chat.deleteSession")}
-                                  title={t("chat.deleteSession")}
-                                  onClick={() =>
-                                    setPendingDeleteSession(session)
-                                  }
-                                >
-                                  <IconTrash />
-                                </SidebarMenuAction>
-                              </SidebarMenuItem>
-                            )
-                          })(),
-                        )
-                      ) : (
-                        <SidebarMenuItem>
-                          <div className="text-muted-foreground px-3 py-2 text-xs">
-                            {loadError
-                              ? loadErrorMessage
-                              : isLoadingMore
-                                ? t("chat.loadingMore")
-                                : t("chat.noHistory")}
-                          </div>
-                        </SidebarMenuItem>
-                      )}
-                      {hasMore && sessions.length > 0 && (
-                        <SidebarMenuItem>
-                          <div
-                            ref={observerRef}
-                            className="text-muted-foreground min-h-2 px-3 py-1 text-center text-xs"
-                          >
-                            {isLoadingMore ? t("chat.loadingMore") : null}
-                          </div>
-                        </SidebarMenuItem>
-                      )}
-                    </SidebarMenu>
-                  </div>
-                </SidebarGroupContent>
-              </CollapsibleContent>
-            </SidebarGroup>
-          </Collapsible>
-        )}
-        {navGroups.map((group) => (
-          <Collapsible
-            key={group.label}
-            defaultOpen={group.defaultOpen}
-            className="group/collapsible mb-1"
-          >
-            <SidebarGroup className="px-2 py-0">
-              <SidebarGroupLabel asChild>
-                <CollapsibleTrigger className="text-muted-foreground/80 hover:text-foreground hover:bg-sidebar-accent/70 flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-[11px] font-semibold tracking-wide uppercase transition-colors">
-                  <span>{t(group.label)}</span>
-                  <IconChevronRight className="size-3.5 opacity-50 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
-                </CollapsibleTrigger>
-              </SidebarGroupLabel>
-              <CollapsibleContent>
-                <SidebarGroupContent className="pt-1">
-                  <SidebarMenu>
-                    {group.items.map((item) => {
-                      const isActive =
-                        currentPath === item.url ||
-                        (item.url !== "/" &&
-                          currentPath.startsWith(`${item.url}/`))
-                      return (
-                        <SidebarMenuItem key={item.title}>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={isActive}
-                            tooltip={
-                              item.translateTitle === false
-                                ? item.title
-                                : t(item.title)
-                            }
-                            onClick={handleNavItemClick}
-                            data-tour={
-                              item.url === "/models" ? "models-nav" : undefined
-                            }
-                            className={`h-9 rounded-lg px-3 ${isActive ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium" : "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground"}`}
-                          >
-                            <Link to={item.url}>
-                              <item.icon
-                                className={`size-4 ${isActive ? "opacity-100" : "opacity-60"}`}
-                              />
-                              <span
-                                className={
-                                  isActive
-                                    ? "opacity-100 group-data-[collapsible=icon]:hidden"
-                                    : "opacity-80 group-data-[collapsible=icon]:hidden"
-                                }
-                              >
-                                {item.translateTitle === false
-                                  ? item.title
-                                  : t(item.title)}
-                              </span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      )
-                    })}
-                    {group.isChannelsGroup && hasMoreChannels && (
-                      <SidebarMenuItem key="channels-more-toggle">
-                        <SidebarMenuButton
-                          onClick={toggleShowAllChannels}
-                          tooltip={
-                            showAllChannels
-                              ? t("navigation.show_less_channels")
-                              : t("navigation.show_more_channels")
-                          }
-                          className="text-muted-foreground hover:bg-muted/60 h-9 px-3"
-                        >
-                          {showAllChannels ? (
-                            <IconChevronsUp className="size-4 opacity-60" />
-                          ) : (
-                            <IconChevronsDown className="size-4 opacity-60" />
-                          )}
-                          <span className="opacity-80 group-data-[collapsible=icon]:hidden">
-                            {showAllChannels
-                              ? t("navigation.show_less_channels")
-                              : t("navigation.show_more_channels")}
-                          </span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    )}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </CollapsibleContent>
-            </SidebarGroup>
-          </Collapsible>
-        ))}
-      </SidebarContent>
-      <SidebarFooter className="border-sidebar-border border-t">
-        <AppSidebarControls />
-      </SidebarFooter>
-      <div
-        role="separator"
-        aria-label={t("chat.resizeSidebar", {
-          defaultValue: "Resize sidebar",
-        })}
-        aria-orientation="vertical"
-        aria-valuemin={SIDEBAR_ICON_WIDTH}
-        aria-valuemax={MAX_SIDEBAR_WIDTH}
-        aria-valuenow={
-          sidebarState === "collapsed"
-            ? SIDEBAR_ICON_WIDTH
-            : Math.round(sidebarWidth)
-        }
-        tabIndex={0}
-        className="group hover:border-primary focus-visible:border-primary focus-visible:ring-ring absolute inset-y-0 right-0 z-30 hidden w-2 cursor-col-resize touch-none items-center justify-center border-r outline-none focus-visible:ring-2 focus-visible:ring-inset md:flex"
-        onPointerDown={(event) => {
-          if (event.button !== 0) return
-          event.preventDefault()
-          event.currentTarget.setPointerCapture(event.pointerId)
-          sidebarResizeRef.current = {
-            pointerId: event.pointerId,
-            x: event.clientX,
-            width:
-              sidebarState === "collapsed" ? SIDEBAR_ICON_WIDTH : sidebarWidth,
-          }
-        }}
-        onPointerMove={handleSidebarResize}
-        onPointerUp={(event) => {
-          sidebarResizeRef.current = null
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId)
-          }
-        }}
-        onPointerCancel={() => {
-          sidebarResizeRef.current = null
-        }}
-        onLostPointerCapture={() => {
-          sidebarResizeRef.current = null
-        }}
-        onKeyDown={(event) => {
-          const max = Math.min(MAX_SIDEBAR_WIDTH, window.innerWidth * 0.55)
-          if (event.key === "ArrowLeft") {
-            if (sidebarState === "collapsed") {
-              event.preventDefault()
-              return
-            }
-            if (sidebarWidth <= MIN_SIDEBAR_WIDTH + 24) {
-              setOpen(false)
-            } else {
-              onSidebarWidthChange((width) => width - 24)
-            }
-          } else if (event.key === "ArrowRight") {
-            if (sidebarState === "collapsed") {
-              setOpen(true)
-              onSidebarWidthChange(MIN_SIDEBAR_WIDTH)
-            } else {
-              onSidebarWidthChange((width) => Math.min(width + 24, max))
-            }
-          } else if (event.key === "Home") {
-            setOpen(false)
-          } else if (event.key === "End") {
-            setOpen(true)
-            onSidebarWidthChange(max)
-          } else {
-            return
-          }
-          event.preventDefault()
-        }}
+  return (
+    <div className="pc-navigation-pane">
+      <nav
+        id={navigationId}
+        ref={navRef}
+        className="pc-navigation"
+        aria-label={t("workbenchNavigation.label")}
       >
-        <span className="bg-border/80 group-hover:bg-primary group-focus-visible:bg-primary h-10 w-px transition-colors" />
-      </div>
+        <div className="pc-navigation-heading">
+          <span className="pc-navigation-label">
+            {t(`workbenchNavigation.scope.${scope}`)}
+          </span>
+          {isWorkspace && (
+            <Popover open={searchOpen} onOpenChange={(open) => {
+              if (open) setSearchOpen(true)
+              else closeSearch()
+            }}>
+              <Tooltip open={searchHintOpen && !searchOpen} onOpenChange={setSearchHintOpen}>
+                <TooltipTrigger asChild>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      ref={searchTriggerRef}
+                      className="pc-navigation-icon-button"
+                      aria-label={t("workbenchNavigation.searchContent")}
+                      aria-keyshortcuts="Control+Shift+F Meta+Shift+F"
+                      title={searchOpen || searchHintOpen ? undefined : t("workbenchNavigation.searchContent")}
+                    >
+                      <WorkbenchIcon name="search" />
+                    </button>
+                  </PopoverTrigger>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>
+                  {t("workbenchNavigation.searchContent")}
+                </TooltipContent>
+              </Tooltip>
+              <PopoverContent
+                className="pc-navigation-search-popup"
+                align="start"
+                sideOffset={6}
+                collisionPadding={8}
+                aria-label={t("workbenchNavigation.searchContent")}
+                onOpenAutoFocus={(event) => {
+                  event.preventDefault()
+                  searchInputRef.current?.focus({ preventScroll: true })
+                }}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault()
+                  const trigger = searchTriggerRef.current
+                  if (!searchJumpRef.current && !trigger?.closest("[inert]")) trigger?.focus({ preventScroll: true })
+                  searchJumpRef.current = false
+                }}
+              >
+                <div className="pc-navigation-search" role="search" aria-label={t("workbenchNavigation.searchContent")}>
+                  <WorkbenchIcon name="search" />
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    name="conversation-query"
+                    autoComplete="off"
+                    value={sessionSearch.query}
+                    onChange={(event) => sessionSearch.setQuery(event.target.value)}
+                    placeholder={t("chat.searchPlaceholder")}
+                    aria-label={t("workbenchNavigation.searchContent")}
+                  />
+                  <button type="button" className="pc-navigation-icon-button" aria-label={t("workbenchNavigation.closeSearch")} onClick={closeSearch}>
+                    <WorkbenchIcon name="close" />
+                  </button>
+                </div>
+                {sessionSearch.isActive ? (
+                  <ul
+                    className="pc-navigation-list pc-navigation-search-results"
+                    aria-label={t("workbenchNavigation.searchResults")}
+                    aria-busy={sessionSearch.isSearching}
+                  >
+                    {sessionSearch.isSearching &&
+                    !sessionSearch.results.length ? (
+                      <li className="pc-navigation-note" role="status">
+                        {t("chat.loadingMore")}
+                      </li>
+                    ) : sessionSearch.error ? (
+                      <li className="pc-navigation-note" role="status">
+                        {t("chat.searchFailed")}
+                      </li>
+                    ) : sessionSearch.results.length === 0 ? (
+                      <li className="pc-navigation-note" role="status">
+                        {t("chat.searchNoResults")}
+                      </li>
+                    ) : (
+                      sessionSearch.results.map((result, index) => {
+                        const { before, match, after } = splitSnippetMatch(
+                          result.snippet,
+                          result.match_start,
+                          result.match_end,
+                        )
+                        return (
+                          <li
+                            key={`${result.session_id}-${result.message_index}-${index}`}
+                          >
+                            <button
+                              type="button"
+                              className="pc-navigation-row pc-navigation-result"
+                              onClick={(event) =>
+                                handleSearchResultClick(
+                                  result,
+                                  event.currentTarget,
+                                )
+                              }
+                            >
+                              <span className="pc-navigation-result-heading">
+                                <span className="pc-navigation-label">
+                                  {result.title}
+                                </span>
+                                <small>
+                                  {result.role === "user"
+                                    ? t("chat.you", { defaultValue: "You" })
+                                    : t("chat.assistant", {
+                                        defaultValue: "Assistant",
+                                      })}
+                                </small>
+                              </span>
+                              <span className="pc-navigation-snippet">
+                                {before}
+                                <mark>{match}</mark>
+                                {after}
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      })
+                    )}
+                    {sessionSearch.truncated && (
+                      <li className="pc-navigation-note">
+                        {t("chat.searchTruncated")}
+                      </li>
+                    )}
+                  </ul>
+                ) : null}
+              </PopoverContent>
+            </Popover>
+          )}
+        </div>
+        <div className="pc-navigation-scroll">
+          {isWorkspace ? (
+            <>
+              <button
+                type="button"
+                className="pc-navigation-row pc-navigation-new"
+                onClick={(event) => {
+                  newChat()
+                  onOpenWorkspace()
+                  closeOverlayNavigation(event.currentTarget)
+                }}
+              >
+                <WorkbenchIcon name="edit" />
+                <span>{t("chat.newChat")}</span>
+              </button>
+              <Collapsible open={channelsOpen} onOpenChange={setChannelsOpen}>
+                <CollapsibleTrigger className="pc-navigation-row pc-navigation-section">
+                  <WorkbenchIcon name="user-group" />
+                  <span className="pc-navigation-label">
+                    {t("workbenchNavigation.scope.channels")}
+                  </span>
+                  <WorkbenchIcon
+                    name="down"
+                    className="pc-navigation-chevron"
+                  />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <WorkbenchSettingsNavigation
+                    scope="workspace"
+                    currentPath={currentPath}
+                    onNavigate={closeOverlayNavigation}
+                    {...channelCatalog}
+                  />
+                </CollapsibleContent>
+              </Collapsible>
+              <Collapsible open={historyOpen} onOpenChange={setHistoryOpen}>
+                <CollapsibleTrigger className="pc-navigation-row pc-navigation-section">
+                  <WorkbenchIcon
+                    name={historyOpen ? "folder-delete" : "folder-add"}
+                  />
+                  <span className="pc-navigation-label">
+                    {t("workbenchNavigation.history")}
+                  </span>
+                  <WorkbenchIcon
+                    name="down"
+                    className="pc-navigation-chevron"
+                  />
+                </CollapsibleTrigger>
+                <CollapsibleContent forceMount hidden={!historyOpen}>
+                  <div>
+                    {(groupSourceId || groupError) && (
+                      <div className="pc-navigation-group-note">
+                        <p className="pc-navigation-note" role="status">
+                          {groupError
+                            ? t("workbenchNavigation.groupFailed")
+                            : t("workbenchNavigation.groupTarget")}
+                        </p>
+                        <button
+                          type="button"
+                          className="pc-navigation-icon-button"
+                          aria-label={t("common.cancel")}
+                          onClick={() => {
+                            setGroupSourceId(null)
+                            setGroupError(false)
+                          }}
+                        >
+                          <WorkbenchIcon name="close" />
+                        </button>
+                      </div>
+                    )}
+                    <ul
+                      className="pc-navigation-list"
+                      aria-label={t("workbenchNavigation.history")}
+                    >
+                      {sessions.map((session) => {
+                        const group = splitGroupBySession.get(session.id)
+                        if (!group) return renderSession(session, false)
+                        if (group.sessions[0]?.id !== session.id) return null
+                        const groupKey = splitGroupKey(group.ids)
+                        const isCurrent =
+                          currentPath === "/" &&
+                          group.ids.includes(activeSessionId)
+                        const representative = isCurrent
+                          ? (sessionById.get(activeSessionId) ?? session)
+                          : session
+                        const { title, fullTitle } =
+                          getSessionLabel(representative)
+                        return (
+                          <li key={groupKey}>
+                            <Collapsible
+                              open={expandedSplitId === groupKey}
+                              onOpenChange={(open) =>
+                                setExpandedSplitId(open ? groupKey : null)
+                              }
+                            >
+                              <CollapsibleTrigger
+                                className="pc-navigation-row pc-navigation-session-link pc-navigation-group"
+                                title={fullTitle}
+                                data-current={
+                                  (isCurrent && expandedSplitId !== groupKey) ||
+                                  undefined
+                                }
+                                {...sessionDragProps(session.id, groupSessions)}
+                              >
+                                <WorkbenchIcon
+                                  name="drag-dot"
+                                  className="pc-navigation-drag-icon"
+                                />
+                                <span className="pc-navigation-label">
+                                  {title}
+                                </span>
+                                <SessionStatusIndicator
+                                  isRunning={group.ids.some(isSessionRunning)}
+                                  isUnread={group.ids.some((id) =>
+                                    unreadSessionIds.has(id),
+                                  )}
+                                />
+                                <span className="pc-navigation-count">
+                                  {group.ids.length}
+                                </span>
+                                <WorkbenchIcon
+                                  name="down"
+                                  className="pc-navigation-chevron"
+                                />
+                              </CollapsibleTrigger>
+                              <CollapsibleContent>
+                                <ul className="pc-navigation-list pc-navigation-children">
+                                  {group.sessions.map((member) =>
+                                    renderSession(member, true),
+                                  )}
+                                </ul>
+                              </CollapsibleContent>
+                            </Collapsible>
+                          </li>
+                        )
+                      })}
+                      {loadError ? (
+                        <li className="pc-navigation-note" role="status">
+                          {loadErrorMessage}{" "}
+                          <button
+                            type="button"
+                            className="pc-navigation-retry"
+                            onClick={() => void loadSessions(true)}
+                          >
+                            {t("common.retry", { defaultValue: "Retry" })}
+                          </button>
+                        </li>
+                      ) : sessions.length === 0 ? (
+                        <li className="pc-navigation-note" role="status">
+                          {isLoadingMore
+                            ? t("chat.loadingMore")
+                            : t("chat.noHistory")}
+                        </li>
+                      ) : hasMore ? (
+                        <li>
+                          <div
+                            className="pc-navigation-history-sentinel"
+                            ref={observerRef}
+                          />
+                          <button
+                            type="button"
+                            className="pc-navigation-row pc-navigation-load-more"
+                            disabled={isLoadingMore}
+                            onClick={() => void loadSessions(false)}
+                          >
+                            {isLoadingMore
+                              ? t("chat.loadingMore")
+                              : t("workbenchNavigation.loadMore")}
+                          </button>
+                        </li>
+                      ) : null}
+                    </ul>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            </>
+          ) : (
+            <WorkbenchSettingsNavigation
+              scope={scope}
+              currentPath={currentPath}
+              onNavigate={closeOverlayNavigation}
+              {...channelCatalog}
+            />
+          )}
+        </div>
+      </nav>
+      {onResize && (
+        <NavigationResizeHandle
+          navigationId={navigationId}
+          navigationRef={navRef}
+          onCollapse={onCollapse}
+          onResize={onResize}
+        />
+      )}
       <DeleteSessionDialog
         session={pendingDeleteSession}
         onClose={() => setPendingDeleteSession(null)}
         onDelete={handleDeleteSession}
-        onDeleted={(id) =>
+        onDeleted={(id) => {
+          clearConversationWork(id)
+          if (groupSourceId === id) setGroupSourceId(null)
           setSplitGroups((groups) => removeSplitConversation(groups, id))
-        }
+        }}
       />
-    </Sidebar>
+    </div>
   )
 }

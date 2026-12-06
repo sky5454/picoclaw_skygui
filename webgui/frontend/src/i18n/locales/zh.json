@@ -1,4 +1,32 @@
 {
+  "sessionInspector": {
+    "agent": "Agent 详情",
+    "web": "网页快照",
+    "openSource": "在浏览器打开来源",
+    "model": "模型",
+    "elapsed": "最近一轮耗时",
+    "modelTime": "模型耗时",
+    "toolTime": "工具耗时",
+    "openReasoning": "在会话中查看推理",
+    "timeline": "执行时间线",
+    "openMain": "在主区打开",
+    "earlier": "加载更早消息",
+    "historyError": "无法加载会话历史。",
+    "reply": "回复这条会话",
+    "placeholder": "回复这条会话…",
+    "send": "发送回复",
+    "sendAttachmentsMain": "在主区打开此会话，即可发送草稿中的附件。",
+    "sendError": "未能发送回复。草稿已保留。",
+    "disconnected": "正在连接这条会话…",
+    "readOnly": "在主区打开这条会话即可回复。",
+    "you": "你",
+    "assistant": "PicoClaw",
+    "attachment": "附件",
+    "emptyHistory": "还没有消息。",
+    "responding": "PicoClaw 正在回复…",
+    "parent": "父会话"
+  },
+  "workbenchShell": {"location": "当前位置", "toggle": "切换导航", "skip": "跳至内容", "switchToLight": "切换到日间模式", "switchToDark": "切换到夜间模式", "followSystem": "跟随系统外观", "actions": "工作台操作", "language": "语言", "moreActions": "更多操作", "fullscreen": "进入全屏", "exitFullscreen": "退出全屏"},
   "navigation": {
     "chat": "对话",
     "model_group": "模型",
@@ -11,11 +39,46 @@
     "subagents": "子代理",
     "mcp": "MCP",
     "services": "服务",
+    "cron": "定时任务",
     "channels_group": "频道",
     "show_more_channels": "更多",
     "show_less_channels": "收起",
     "config": "配置",
     "logs": "日志"
+  },
+  "workbenchNavigation": {
+    "label": "工作台导航",
+    "updatedLabel": "更新于 {{time}}",
+    "scope": {
+      "workspace": "工作台",
+      "model": "模型",
+      "tools": "工具",
+      "channels": "渠道",
+      "general": "通用"
+    },
+    "loggingOut": "正在退出…",
+    "logoutFailed": "无法退出登录，请重试。",
+    "collapse": "收起导航",
+    "expand": "展开导航",
+    "history": "工程历史",
+    "searchContent": "搜索对话内容",
+    "searchShortcut": "搜索对话（Ctrl/⌘+Shift+F）",
+    "closeSearch": "关闭对话搜索",
+    "searchResults": "对话搜索结果",
+    "sessionActions": "“{{title}}”的操作",
+    "groupConversation": "与其他对话分组",
+    "removeFromGroup": "移出分组",
+    "groupTarget": "选择另一条对话进行分组。",
+    "groupFailed": "请选择另一条对话。每组最多四条。",
+    "loadMore": "加载更多对话",
+    "rawConfig": "原始配置",
+    "channelEnabled": "已启用",
+    "channelDisabled": "未启用",
+    "channelUnknown": "状态未知",
+    "channelAllowList": "已配置发送者白名单",
+    "channelsUnavailable": "无法加载渠道。",
+    "noChannels": "没有可用渠道。",
+    "noChannelSync": "渠道对话未同步到工作台。选择渠道可管理配置。"
   },
   "launcherLogin": {
     "title": "登录",
@@ -38,6 +101,31 @@
     "errorNetwork": "网络错误，请重试。"
   },
   "chat": {
+    "workspace": {
+      "table": "会话表格",
+      "overview": "会话概览",
+      "openOverview": "展开会话概览",
+      "closeOverview": "收起会话概览",
+      "emptyOverview": "这段会话还没有可显示的活动。",
+      "loading": "正在加载会话…",
+      "input": "对话消息",
+      "files": "工具涉及的文件",
+      "moreFiles": "展开更多文件",
+      "relatedChats": "关联对话",
+      "agent": "Agent 活动",
+      "execution": "工具活动",
+      "moreTools": "展开更多工具调用",
+      "status": {
+        "ready": "就绪",
+        "working": "处理中",
+        "offline": "离线",
+        "connecting": "连接中",
+        "error": "连接错误",
+        "modelLoading": "正在加载模型",
+        "modelLoadError": "模型加载失败",
+        "modelNeeded": "请选择模型"
+      }
+    },
     "welcome": "今天我能为您做些什么？",
     "welcomeDesc": "您可以询问我天气、设置或其他任何任务，我随时为您效劳。",
     "placeholder": "输入新消息...",
@@ -129,7 +217,7 @@
     "noHistory": "暂无对话历史",
     "historyLoadFailed": "加载历史记录失败",
     "historyOpenFailed": "打开该历史会话失败",
-    "searchPlaceholder": "搜索对话...",
+    "searchPlaceholder": "搜索对话…",
     "searchNoResults": "没有匹配的消息",
     "searchFailed": "搜索失败",
     "searchTruncated": "结果不完整，请缩小搜索范围。",
@@ -316,6 +404,10 @@
         "restart": "重启服务"
       },
       "status": {
+        "running": "运行中",
+        "stopped": "已停止",
+        "unknown": "状态未知",
+        "error": "服务异常",
         "starting": "服务启动中...",
         "restarting": "服务重启中...",
         "stopping": "服务停止中..."
@@ -1439,11 +1531,11 @@
     },
     "gateway": {
       "title": "启动服务",
-      "description": "配置好模型后，点击顶部的「启动服务」按钮，即可开始与 AI 对话。"
+      "description": "从顶栏的“更多操作”查看服务状态，或按需启动、停止服务。"
     },
     "docs": {
       "title": "查看文档",
-      "description": "需要更多帮助？点击右上角的文档按钮，查看详细的使用文档和配置指南。"
+      "description": "从顶栏的“更多操作”打开文档，查看使用指南和配置帮助。"
     }
   },
   "commandPalette": {

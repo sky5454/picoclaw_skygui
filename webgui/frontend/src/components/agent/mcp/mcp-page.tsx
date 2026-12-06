@@ -509,7 +509,7 @@ function ServerCard({
 }) {
   const { t } = useTranslation()
   return (
-    <Card className="border-border/40 hover:border-border/80 gap-4 py-5 shadow-none transition-all duration-300 hover:shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] sm:rounded-2xl dark:hover:shadow-[0_4px_20px_-4px_rgba(255,255,255,0.02)]">
+    <Card className="border-border/40 hover:border-border/80 gap-4 py-5 shadow-none transition-all duration-300 hover:shadow-[0_4px_20px_-4px_oklch(0_0_none_/_0.05)] sm:rounded-2xl dark:hover:shadow-[0_4px_20px_-4px_oklch(1_0_none_/_0.02)]">
       <CardHeader className="grid-cols-[1fr_auto] px-5">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">

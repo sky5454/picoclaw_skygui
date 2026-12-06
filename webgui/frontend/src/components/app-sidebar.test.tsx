@@ -1,0 +1,348 @@
+import {
+  Outlet,
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from "@tanstack/react-router"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { Provider, createStore } from "jotai"
+import { describe, expect, it, vi } from "vitest"
+
+import { type SessionSummary } from "@/api/sessions"
+import {
+  WorkbenchNavigation,
+  type WorkbenchNavigationScope,
+} from "@/components/app-sidebar"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import {
+  clearConversationWork,
+  hasConversationWork,
+  trackAttachmentRead,
+  updateConversationDraft,
+} from "@/features/chat/conversation-work"
+import i18n from "@/i18n"
+import {
+  pendingScrollTargetAtom,
+  splitConversationsAtom,
+  unreadSessionIdsAtom,
+} from "@/store/chat"
+
+const mocks = vi.hoisted(() => ({
+  getSessions: vi.fn(),
+  searchSessions: vi.fn(),
+  deleteSession: vi.fn(),
+  getChannelsCatalog: vi.fn(),
+  getChannelConfig: vi.fn(),
+  switchSession: vi.fn(),
+  newChat: vi.fn(),
+  onOpenWorkspace: vi.fn(),
+  onCollapse: vi.fn(),
+  messages: [],
+}))
+
+vi.mock("@/api/sessions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/sessions")>()),
+  getSessions: mocks.getSessions,
+  searchSessions: mocks.searchSessions,
+  deleteSession: mocks.deleteSession,
+}))
+
+vi.mock("@/api/channels", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/channels")>()),
+  getChannelsCatalog: mocks.getChannelsCatalog,
+  getChannelConfig: mocks.getChannelConfig,
+}))
+
+vi.mock("@/hooks/use-pico-chat", () => ({
+  usePicoChat: () => ({
+    activeSessionId: "pico-current",
+    isTyping: false,
+    messages: mocks.messages,
+    newChat: mocks.newChat,
+    switchSession: mocks.switchSession,
+  }),
+}))
+
+const conversations: SessionSummary[] = ["pico-current", "pico-unread"].map(
+  (id, index) => ({
+    id,
+    title: index ? "Review build results" : "Implement queue",
+    preview: "",
+    created: "",
+    updated: "",
+    message_count: 1,
+  }),
+)
+
+async function renderNavigation(
+  scope: WorkbenchNavigationScope = "workspace",
+  sessionList = conversations,
+) {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined)
+  await i18n.changeLanguage("en")
+  mocks.getSessions.mockResolvedValue(sessionList)
+  mocks.getChannelsCatalog.mockResolvedValue({
+    channels: [
+      { name: "weixin", config_key: "weixin" },
+      {
+        name: "deployment_chat",
+        config_key: "deployment_chat",
+        display_name: "Deployment Chat",
+      },
+    ],
+  })
+  mocks.getChannelConfig.mockResolvedValue({
+    config: { enabled: true, allow_from: ["synthetic-sender"] },
+  })
+  const store = createStore()
+  store.set(splitConversationsAtom, [])
+  store.set(unreadSessionIdsAtom, new Set(["pico-unread"]))
+
+  const root = createRootRoute({
+    component: () => (
+      <>
+        <WorkbenchNavigation
+          scope={scope}
+          onOpenWorkspace={mocks.onOpenWorkspace}
+          onCollapse={mocks.onCollapse}
+        />
+        <Outlet />
+      </>
+    ),
+  })
+  const routeTree = root.addChildren([
+    createRoute({ getParentRoute: () => root, path: "/" }),
+    createRoute({ getParentRoute: () => root, path: "/channels/$name" }),
+    createRoute({ getParentRoute: () => root, path: "/config" }),
+    createRoute({ getParentRoute: () => root, path: "/config/raw" }),
+    createRoute({ getParentRoute: () => root, path: "/logs" }),
+  ])
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  })
+  render(
+    <Provider store={store}>
+      <TooltipProvider>
+        <RouterProvider router={router} />
+      </TooltipProvider>
+    </Provider>,
+  )
+  return { store }
+}
+
+describe("WorkbenchNavigation", () => {
+  it("checks workspace channel status without presenting external transcripts", async () => {
+    await renderNavigation()
+
+    const wechat = await screen.findByRole("link", {
+      name: /WeChat.*Enabled in config/i,
+    })
+    expect(wechat).toHaveAttribute("href", "/channels/weixin")
+    expect(
+      screen.queryByText("Conversation history is unavailable here.", {
+        exact: false,
+      }),
+    ).toBeNull()
+    fireEvent.focus(wechat)
+    const context = await screen.findByRole("tooltip")
+    expect(context).toHaveTextContent(
+      "Conversation history is unavailable here.",
+    )
+    expect(context).toHaveTextContent("Sender allowlist configured")
+    expect(screen.queryByRole("link", { name: "Deployment Chat" })).toBeNull()
+    expect(screen.queryByText("synthetic-sender")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /^Review build results/ }),
+    ).toHaveTextContent("Review build results")
+  })
+
+  it("marks only the active session and leaves the new conversation action unselected", async () => {
+    await renderNavigation()
+    const active = await screen.findByRole("button", {
+      name: "Implement queue",
+    })
+    const unread = screen.getByRole("button", { name: /^Review build results/ })
+    const newChat = screen.getByRole("button", { name: "New Chat" })
+
+    expect(active).toHaveAttribute("aria-current", "page")
+    expect(unread).not.toHaveAttribute("aria-current")
+    expect(newChat).not.toHaveAttribute("aria-current")
+    fireEvent.click(newChat)
+    expect(mocks.newChat).toHaveBeenCalledOnce()
+  })
+
+  it("uses real timestamps only to distinguish titles shared by multiple sessions", async () => {
+    const day = "2026-12-06"
+    const sessions = conversations.map((session, index) => ({
+      ...session,
+      title: "Review build results",
+      updated: `${day}T0${index + 1}:00:00Z`,
+    }))
+    await renderNavigation("workspace", sessions)
+    const rows = await screen.findAllByRole("button", {
+      name: /^Review build results · Updated /,
+    })
+    expect(rows).toHaveLength(2)
+    expect(rows[0].querySelector("time")).toHaveAttribute(
+      "datetime",
+      sessions[0].updated,
+    )
+    expect(rows[1].querySelector("time")).toHaveAttribute(
+      "datetime",
+      sessions[1].updated,
+    )
+    expect(rows[0].getAttribute("aria-label")).not.toBe(
+      rows[1].getAttribute("aria-label"),
+    )
+  })
+
+  it("routes dynamic deployment channel entries to real configuration", async () => {
+    await renderNavigation("channels")
+    expect(
+      await screen.findByRole("link", { name: "Deployment Chat" }),
+    ).toHaveAttribute("href", "/channels/deployment_chat")
+  })
+
+  it("opens a detached search, keeps history visible, and jumps to the matched message", async () => {
+    const { store } = await renderNavigation()
+    mocks.searchSessions.mockResolvedValue({
+      results: [
+        {
+          session_id: "pico-unread",
+          message_index: 12,
+          title: "Review build results",
+          role: "assistant",
+          snippet: "Fix queue retry condition",
+          match_start: 4,
+          match_end: 9,
+        },
+      ],
+      truncated: false,
+      has_more: false,
+    })
+    const historyRow = await screen.findByRole("button", { name: /^Implement queue/ })
+    const trigger = screen.getByRole("button", { name: "Search conversation content" })
+    expect(trigger).toHaveAttribute("title", "Search conversation content")
+    expect(screen.queryByRole("searchbox")).toBeNull()
+    fireEvent.focus(trigger)
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Search conversation content")
+
+    fireEvent.keyDown(window, { ctrlKey: true, shiftKey: true, key: "F" })
+    let search = await screen.findByRole("searchbox", { name: "Search conversation content" })
+    expect(search).toHaveFocus()
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull())
+    expect(screen.getByRole("navigation")).not.toContainElement(search)
+    expect(historyRow).toBeVisible()
+    fireEvent.keyDown(search, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull())
+    await waitFor(() => expect(trigger).toHaveFocus())
+    fireEvent.click(trigger)
+    search = await screen.findByRole("searchbox", { name: "Search conversation content" })
+    fireEvent.change(search, { target: { value: "queue" } })
+
+    const result = await screen.findByRole("button", {
+      name: /Review build results.*Fix queue retry condition/i,
+    })
+    expect(result.querySelector("mark")).toHaveTextContent("queue")
+    expect(historyRow).toBeVisible()
+    fireEvent.click(result)
+    expect(mocks.switchSession).toHaveBeenCalledWith("pico-unread")
+    expect(store.get(pendingScrollTargetAtom)).toEqual({
+      sessionId: "pico-unread",
+      messageIndex: 12,
+    })
+    await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull())
+  })
+
+  it("persists the existing conversation group when a session is dropped", async () => {
+    const { store } = await renderNavigation()
+    const source = await screen.findByRole("button", {
+      name: /^Implement queue/,
+    })
+    const target = screen.getByRole("button", { name: /^Review build results/ })
+    const contents = new Map<string, string>()
+    const dataTransfer = {
+      get types() {
+        return [...contents.keys()]
+      },
+      getData: (type: string) => contents.get(type),
+      setData: (type: string, data: string) => contents.set(type, data),
+    }
+    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.dragOver(target, { dataTransfer })
+    fireEvent.drop(target, { dataTransfer })
+
+    await waitFor(() =>
+      expect(store.get(splitConversationsAtom)).toEqual([
+        ["pico-unread", "pico-current"],
+      ]),
+    )
+    expect(mocks.switchSession).toHaveBeenCalledWith("pico-unread")
+  })
+
+  it("offers a keyboard alternative to dragging conversations into a group", async () => {
+    const { store } = await renderNavigation()
+    const actions = await screen.findByRole("button", {
+      name: "Actions for Implement queue",
+    })
+    actions.focus()
+    fireEvent.keyDown(actions, { key: "Enter" })
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Group with another conversation",
+      }),
+    )
+    expect(
+      await screen.findByText("Choose another conversation to group."),
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Review build results/ }),
+    )
+    expect(store.get(splitConversationsAtom)).toEqual([
+      ["pico-unread", "pico-current"],
+    ])
+  })
+
+  it("requires confirmation before deleting a real session", async () => {
+    mocks.deleteSession.mockResolvedValue(undefined)
+    updateConversationDraft("pico-unread", (draft) => ({
+      ...draft,
+      input: "Pending review",
+    }))
+    updateConversationDraft("pico-current", (draft) => ({
+      ...draft,
+      input: "Keep this",
+    }))
+    const read = trackAttachmentRead("pico-unread")
+    const { store } = await renderNavigation()
+    const actions = await screen.findByRole("button", {
+      name: "Actions for Review build results",
+    })
+    fireEvent.keyDown(actions, { key: "Enter" })
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete session" }),
+    )
+    const confirmation = await screen.findByRole("alertdialog")
+    expect(confirmation).toHaveTextContent("Review build results")
+    expect(mocks.deleteSession).not.toHaveBeenCalled()
+    expect(hasConversationWork("pico-unread")).toBe(true)
+    expect(read.signal.aborted).toBe(false)
+    fireEvent.click(screen.getByRole("button", { name: "Delete session" }))
+    await waitFor(() =>
+      expect(mocks.deleteSession).toHaveBeenCalledWith("pico-unread"),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /^Review build results/ }),
+      ).toBeNull(),
+    )
+    expect(store.get(splitConversationsAtom)).toEqual([])
+    expect(hasConversationWork("pico-unread")).toBe(false)
+    expect(hasConversationWork("pico-current")).toBe(true)
+    expect(read.signal.aborted).toBe(true)
+    clearConversationWork("pico-current")
+  })
+})

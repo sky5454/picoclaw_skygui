@@ -71,7 +71,9 @@ const RootLayout = () => {
     return (
       <>
         <Outlet />
-        {import.meta.env.DEV ? <TanStackRouterDevtools /> : null}
+        {import.meta.env.VITE_ROUTER_DEVTOOLS === "true" ? (
+          <TanStackRouterDevtools />
+        ) : null}
       </>
     )
   }
@@ -92,7 +94,9 @@ const RootLayout = () => {
       )}
       <AppLayout>
         <Outlet />
-        {import.meta.env.DEV ? <TanStackRouterDevtools /> : null}
+        {import.meta.env.VITE_ROUTER_DEVTOOLS === "true" ? (
+          <TanStackRouterDevtools />
+        ) : null}
       </AppLayout>
     </>
   )

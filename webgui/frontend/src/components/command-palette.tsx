@@ -96,14 +96,19 @@ function selectableModels(models: ModelInfo[]): ModelInfo[] {
   return result
 }
 
-export function CommandPalette() {
+export function CommandPalette({
+  open,
+  setOpen,
+}: {
+  open: boolean
+  setOpen: React.Dispatch<React.SetStateAction<boolean>>
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const jotaiStore = useStore()
   const { activeSessionId, newChat, switchSession } = usePicoChat()
   const setComposerInsertion = useSetAtom(composerInsertionAtom)
   const bumpModelsRevision = useSetAtom(modelsRevisionAtom)
-  const [open, setOpen] = useState(false)
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [models, setModels] = useState<ModelInfo[]>([])
   const [defaultModelName, setDefaultModelName] = useState("")
@@ -119,7 +124,7 @@ export function CommandPalette() {
 
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [])
+  }, [setOpen])
 
   useEffect(() => {
     if (!open) return

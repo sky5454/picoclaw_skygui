@@ -141,11 +141,11 @@ describe("ConversationNavigator", () => {
     )
     const currentLine = markers[0].querySelector("span")
 
-    expect(currentLine).toHaveClass("h-0.5", "w-5", "bg-foreground")
+    expect(currentLine).toHaveClass("h-px", "w-3", "bg-foreground")
     markers.slice(1).forEach((marker) => {
       const line = marker.querySelector("span")
-      expect(line).toHaveClass("h-0.5", "w-3.5")
-      expect(line).not.toHaveClass("w-5", "bg-foreground")
+      expect(line).toHaveClass("h-px", "w-2")
+      expect(line).not.toHaveClass("w-3", "bg-foreground")
     })
   })
 
@@ -159,6 +159,21 @@ describe("ConversationNavigator", () => {
     )
 
     expect(scroller.scrollTop).toBe(350)
+  })
+
+  it("has one tab stop and moves keyboard focus to the chosen message", () => {
+    const { navigation, scroller } = renderNavigator()
+    const buttons = Array.from(navigation.querySelectorAll("button"))
+    expect(buttons.filter((button) => button.tabIndex === 0)).toHaveLength(1)
+    buttons[0].focus()
+    fireEvent.keyDown(buttons[0], { key: "ArrowDown" })
+    expect(buttons[1]).toHaveFocus()
+    expect(scroller.scrollTop).toBe(350)
+    fireEvent.keyDown(buttons[1], { key: "End" })
+    expect(buttons[2]).toHaveFocus()
+    fireEvent.keyDown(buttons[2], { key: "Home" })
+    expect(buttons[0]).toHaveFocus()
+    expect(scroller.scrollTop).toBe(0)
   })
 
   it("jumps to the nearest message when the rail is clicked", () => {

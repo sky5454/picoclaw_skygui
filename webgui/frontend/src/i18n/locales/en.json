@@ -1,4 +1,32 @@
 {
+  "sessionInspector": {
+    "agent": "Agent details",
+    "web": "Web snapshots",
+    "openSource": "Open source in browser",
+    "model": "Model",
+    "elapsed": "Last turn",
+    "modelTime": "Model time",
+    "toolTime": "Tool time",
+    "openReasoning": "Show reasoning in conversation",
+    "timeline": "Execution timeline",
+    "openMain": "Open in main area",
+    "earlier": "Load earlier messages",
+    "historyError": "Could not load conversation history.",
+    "reply": "Reply in this conversation",
+    "placeholder": "Reply in this conversation…",
+    "send": "Send reply",
+    "sendAttachmentsMain": "Open this conversation in the main area to send its attachments.",
+    "sendError": "Could not send the reply. Your draft is still here.",
+    "disconnected": "Connecting to this conversation…",
+    "readOnly": "Open this conversation in the main area to reply.",
+    "you": "You",
+    "assistant": "PicoClaw",
+    "attachment": "Attachment",
+    "emptyHistory": "No messages yet.",
+    "responding": "PicoClaw is replying…",
+    "parent": "Parent conversation"
+  },
+  "workbenchShell": {"location": "Current location", "toggle": "Toggle navigation", "skip": "Skip to content", "switchToLight": "Switch to light mode", "switchToDark": "Switch to dark mode", "followSystem": "Follow system appearance", "actions": "Workbench actions", "language": "Language", "moreActions": "More actions", "fullscreen": "Enter full screen", "exitFullscreen": "Exit full screen"},
   "navigation": {
     "chat": "Chat",
     "model_group": "Models",
@@ -17,6 +45,40 @@
     "show_less_channels": "Less",
     "config": "Config",
     "logs": "Logs"
+  },
+  "workbenchNavigation": {
+    "label": "Workbench navigation",
+    "updatedLabel": "Updated {{time}}",
+    "scope": {
+      "workspace": "Workspace",
+      "model": "Models",
+      "tools": "Tools",
+      "channels": "Channels",
+      "general": "General"
+    },
+    "loggingOut": "Signing out…",
+    "logoutFailed": "Could not sign out. Try again.",
+    "collapse": "Collapse navigation",
+    "expand": "Expand navigation",
+    "history": "Project history",
+    "searchContent": "Search conversation content",
+    "searchShortcut": "Search conversations (Ctrl/⌘+Shift+F)",
+    "closeSearch": "Close conversation search",
+    "searchResults": "Conversation search results",
+    "sessionActions": "Actions for {{title}}",
+    "groupConversation": "Group with another conversation",
+    "removeFromGroup": "Remove from group",
+    "groupTarget": "Choose another conversation to group.",
+    "groupFailed": "Choose a different conversation. A group can contain up to four.",
+    "loadMore": "Load more conversations",
+    "rawConfig": "Raw configuration",
+    "channelEnabled": "Enabled in config",
+    "channelDisabled": "Disabled",
+    "channelUnknown": "Status unknown",
+    "channelAllowList": "Sender allowlist configured",
+    "channelsUnavailable": "Could not load channels.",
+    "noChannels": "No channels available.",
+    "noChannelSync": "Conversation history is unavailable here. Select a channel to manage its configuration."
   },
   "cron": {
     "gatewayUnavailable": "Gateway is not running",
@@ -59,6 +121,31 @@
     "errorNetwork": "Network error. Please try again."
   },
   "chat": {
+    "workspace": {
+      "table": "Conversation table",
+      "overview": "Session Overview",
+      "openOverview": "Open session overview",
+      "closeOverview": "Collapse session overview",
+      "emptyOverview": "No session activity to show yet.",
+      "loading": "Loading conversation…",
+      "input": "Conversation message",
+      "files": "Files Referenced by Tools",
+      "moreFiles": "Show more files",
+      "relatedChats": "Related Conversations",
+      "agent": "Agent Activity",
+      "execution": "Tool Activity",
+      "moreTools": "Show more tool calls",
+      "status": {
+        "ready": "Ready",
+        "working": "Working",
+        "offline": "Offline",
+        "connecting": "Connecting",
+        "error": "Connection Error",
+        "modelLoading": "Loading models",
+        "modelLoadError": "Models unavailable",
+        "modelNeeded": "Select a Model"
+      }
+    },
     "welcome": "How can I help you today?",
     "welcomeDesc": "Ask me about weather, settings, or any other tasks. I'm here to assist you.",
     "placeholder": "Start a new message...",
@@ -163,7 +250,7 @@
     "noHistory": "No chat history yet",
     "historyLoadFailed": "Failed to load chat history",
     "historyOpenFailed": "Failed to open this chat history",
-    "searchPlaceholder": "Search conversations...",
+    "searchPlaceholder": "Search conversations…",
     "searchNoResults": "No matching messages",
     "searchFailed": "Search failed",
     "searchTruncated": "Partial results. Refine your search.",
@@ -350,6 +437,10 @@
         "restart": "Restart Gateway"
       },
       "status": {
+        "running": "Running",
+        "stopped": "Stopped",
+        "unknown": "Status unavailable",
+        "error": "Gateway error",
         "starting": "Starting Gateway...",
         "restarting": "Restarting Gateway...",
         "stopping": "Stopping Gateway..."
@@ -1504,11 +1595,11 @@
     },
     "gateway": {
       "title": "Start Gateway",
-      "description": "After configuring models, click the \"Start Gateway\" button at the bottom of the sidebar to begin chatting with AI."
+      "description": "Open More actions in the toolbar to check the Gateway status or start and stop it."
     },
     "docs": {
       "title": "View Documentation",
-      "description": "Need more help? Click the documentation button at the bottom of the sidebar to view detailed guides and configuration docs."
+      "description": "Open More actions in the toolbar and choose Documentation for guides and configuration help."
     }
   },
   "commandPalette": {

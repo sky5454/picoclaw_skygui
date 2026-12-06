@@ -1,30 +1,21 @@
-import { IconLanguage, IconMoon, IconSun } from "@tabler/icons-react"
 import { createFileRoute } from "@tanstack/react-router"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
 
 import { postLauncherDashboardSetup } from "@/api/launcher-auth"
+import { LauncherAuthHeader } from "@/components/launcher-auth-header"
 import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { useTheme } from "@/hooks/use-theme"
 
 function LauncherSetupPage() {
-  const { t, i18n } = useTranslation()
-  const { theme, toggleTheme } = useTheme()
+  const { t } = useTranslation()
   const [password, setPassword] = React.useState("")
   const [confirm, setConfirm] = React.useState("")
   const [submitting, setSubmitting] = React.useState(false)
@@ -54,41 +45,14 @@ function LauncherSetupPage() {
 
   return (
     <div className="bg-background text-foreground flex min-h-dvh flex-col">
-      <header className="border-border/50 flex h-14 shrink-0 items-center justify-end gap-2 border-b px-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon" aria-label="Language">
-              <IconLanguage className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => i18n.changeLanguage("en")}>
-              English
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => i18n.changeLanguage("zh")}>
-              简体中文
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button
-          variant="outline"
-          size="icon"
-          type="button"
-          onClick={() => toggleTheme()}
-          aria-label={theme === "dark" ? "Light mode" : "Dark mode"}
-        >
-          {theme === "dark" ? (
-            <IconSun className="size-4" />
-          ) : (
-            <IconMoon className="size-4" />
-          )}
-        </Button>
-      </header>
+      <LauncherAuthHeader />
 
-      <div className="flex flex-1 items-center justify-center p-4">
+      <main className="flex flex-1 items-center justify-center p-4">
         <Card className="w-full max-w-md" size="sm">
           <CardHeader>
-            <CardTitle>{t("launcherSetup.title")}</CardTitle>
+            <h1 className="text-sm leading-normal font-medium">
+              {t("launcherSetup.title")}
+            </h1>
             <CardDescription>{t("launcherSetup.description")}</CardDescription>
           </CardHeader>
           <CardContent>
@@ -125,7 +89,11 @@ function LauncherSetupPage() {
                   placeholder={t("launcherSetup.confirmPlaceholder")}
                 />
               </div>
-              <Button type="submit" disabled={submitting}>
+              <Button
+                type="submit"
+                disabled={submitting}
+                className="hover:bg-(--primary-7) dark:bg-(--primary-4) dark:hover:bg-(--primary-3)"
+              >
                 {submitting ? t("labels.loading") : t("launcherSetup.submit")}
               </Button>
               {error ? (
@@ -136,7 +104,7 @@ function LauncherSetupPage() {
             </form>
           </CardContent>
         </Card>
-      </div>
+      </main>
     </div>
   )
 }

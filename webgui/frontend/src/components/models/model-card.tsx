@@ -99,7 +99,7 @@ export function ModelCard({
             className={[
               "mt-0.5 h-2 w-2 shrink-0 rounded-full",
               isDefault
-                ? "bg-green-400 shadow-[0_0_0_2px_rgba(74,222,128,0.35)]"
+                ? "bg-green-400 shadow-[0_0_0_2px_oklch(0.8003488_0.1820604_151.7110404_/_0.35)]"
                 : status === "available"
                   ? "bg-green-500"
                   : status === "unreachable"

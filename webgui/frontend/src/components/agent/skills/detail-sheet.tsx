@@ -175,7 +175,7 @@ export function DetailSheet({
                     className={cn(
                       "rounded-md px-4 py-1.5 text-xs font-medium transition-all duration-200",
                       detailView === view
-                        ? "bg-background text-foreground ring-border/30 shadow-[0_1px_3px_rgba(0,0,0,0.1)] ring-1"
+                        ? "bg-background text-foreground ring-border/30 shadow-[0_1px_3px_oklch(0_0_none_/_0.1)] ring-1"
                         : "text-muted-foreground hover:text-foreground hover:bg-muted/50",
                     )}
                     onClick={() => onDetailViewChange(view)}

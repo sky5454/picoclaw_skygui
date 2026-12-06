@@ -27,6 +27,7 @@ export function useChatModels({ isConnected }: UseChatModelsOptions) {
   const { t } = useTranslation()
   const [modelList, setModelList] = useState<ModelInfo[]>([])
   const [defaultModelName, setDefaultModelName] = useState("")
+  const [modelLoadState, setModelLoadState] = useState<"loading" | "ready" | "error">("loading")
   const [settingDefault, setSettingDefault] = useState(false)
   const setDefaultRequestIdRef = useRef(0)
   const loadModelsRequestIdRef = useRef(0)
@@ -38,16 +39,18 @@ export function useChatModels({ isConnected }: UseChatModelsOptions) {
   }, [])
 
   const loadModels = useCallback(async () => {
+    const requestId = ++loadModelsRequestIdRef.current
+    setModelLoadState((state) => state === "error" ? "loading" : state)
     try {
-      const requestId = ++loadModelsRequestIdRef.current
       await setDefaultQueueRef.current.catch(() => {})
       if (requestId !== loadModelsRequestIdRef.current) return
       const data = await getModels()
       if (requestId !== loadModelsRequestIdRef.current) return
       setModelList(data.models)
       syncDefaultModelName(data.default_model)
+      setModelLoadState("ready")
     } catch {
-      // silently fail
+      if (requestId === loadModelsRequestIdRef.current) setModelLoadState("error")
     }
   }, [syncDefaultModelName])
 
@@ -77,6 +80,7 @@ export function useChatModels({ isConnected }: UseChatModelsOptions) {
 
           setModelList(data.models)
           syncDefaultModelName(data.default_model)
+          setModelLoadState("ready")
           const gateway = await refreshGatewayState({ force: true })
           if (requestId !== setDefaultRequestIdRef.current) return
           showSaveSuccessOrRestartToast(
@@ -149,6 +153,7 @@ export function useChatModels({ isConnected }: UseChatModelsOptions) {
 
   return {
     defaultModelName,
+    modelLoadState,
     hasAvailableModels,
     apiKeyModels,
     oauthModels,

@@ -51,7 +51,7 @@ export function TourGuide() {
     gateway: {
       title: t("tour.gateway.title"),
       description: t("tour.gateway.description"),
-      targetSelector: "[data-tour='gateway-button']",
+      targetSelector: "[data-tour='gateway-button'], [data-tour-gateway]",
       position: "left",
       offsetY: 60,
     },
@@ -167,7 +167,7 @@ export function TourGuide() {
             width: targetElement.getBoundingClientRect().width + 16,
             height: targetElement.getBoundingClientRect().height + 16,
             boxShadow:
-              "0 0 0 9999px rgba(0, 0, 0, 0.2), 0 0 2px 9999px rgba(0, 0, 0, 0.1)",
+              "0 0 0 9999px oklch(0 0 none / 0.2), 0 0 2px 9999px oklch(0 0 none / 0.1)",
             borderRadius: "12px",
           }}
         />

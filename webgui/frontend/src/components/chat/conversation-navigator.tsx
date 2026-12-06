@@ -221,19 +221,19 @@ export function ConversationNavigator({
     <div
       aria-hidden={!visible}
       className={cn(
-        "pointer-events-none absolute inset-y-0 left-0 z-20 flex w-5 justify-center transition-opacity",
+        "pointer-events-none absolute inset-y-0 start-[clamp(0.25rem,0.75cqi,0.75rem)] z-20 flex w-6 transition-opacity",
         visible ? "opacity-100" : "invisible opacity-0",
       )}
     >
       <nav
         aria-label={label}
         aria-hidden={!visible}
-        className="pointer-events-none flex justify-center self-stretch"
+        className="pointer-events-none flex w-full self-stretch"
       >
         <div
           data-conversation-track
           onClick={handleTrackClick}
-          className="pointer-events-auto relative my-3 flex w-4 shrink-0 flex-col items-center justify-center gap-0 self-stretch"
+          className="pointer-events-auto relative my-3 flex w-full flex-col items-start justify-center gap-0 self-stretch"
         >
           {markers.map((marker, index) => {
             const markerLabel =
@@ -251,20 +251,39 @@ export function ConversationNavigator({
                 aria-label={markerLabel}
                 aria-current={isActive ? "true" : undefined}
                 title={markerLabel}
-                tabIndex={visible ? 0 : -1}
+                tabIndex={
+                  visible && (isActive || (!activeKey && index === 0)) ? 0 : -1
+                }
                 onClick={() => jumpToMarker(marker)}
+                onKeyDown={(event) => {
+                  const destinations: Partial<Record<string, number>> = {
+                    ArrowUp: Math.max(0, index - 1),
+                    ArrowDown: Math.min(markers.length - 1, index + 1),
+                    Home: 0,
+                    End: markers.length - 1,
+                  }
+                  const destination = destinations[event.key]
+                  if (destination === undefined) return
+                  event.preventDefault()
+                  const next =
+                    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                      "[data-message-marker]",
+                    )[destination]
+                  next?.focus({ preventScroll: true })
+                  jumpToMarker(markers[destination])
+                }}
                 className={cn(
-                  "group/marker focus-visible:ring-ring relative flex h-2 min-h-0 w-5 items-center justify-center rounded-sm outline-none focus-visible:ring-2",
+                  "border-border hover:bg-muted focus-visible:ring-ring relative flex h-4 min-h-0 w-full items-center justify-start border-s outline-none focus-visible:ring-2",
                   isActive ? "z-10" : "z-0",
                 )}
               >
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "h-0.5 rounded-none transition-all",
+                    "h-px rounded-e-sm",
                     isActive
-                      ? "bg-foreground w-5"
-                      : "bg-muted-foreground/55 w-3.5",
+                      ? "bg-foreground w-3"
+                      : "bg-muted-foreground/55 w-2",
                   )}
                 />
               </button>

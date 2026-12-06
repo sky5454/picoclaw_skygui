@@ -84,6 +84,19 @@ function ControlledComposer({
 }
 
 describe("ChatComposer", () => {
+  it("leaves temporary status in the header and keeps an actionable connection error", () => {
+    const { rerender } = render(composer({ inputDisabledReason: "websocketConnecting" }))
+    const input = screen.getByRole("textbox")
+    expect(input).toBeDisabled()
+    expect(input).toHaveAttribute("placeholder", "")
+    rerender(composer({ inputDisabledReason: "modelLoading" }))
+    expect(input).toHaveAttribute("placeholder", "")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    rerender(composer({ inputDisabledReason: "websocketError", input: "Existing draft" }))
+    expect(input).toHaveValue("Existing draft")
+    expect(screen.getByRole("alert")).toHaveTextContent("chat.disabledPlaceholder.websocketError")
+  })
+
   it("focuses the message input when the focus signal changes", () => {
     const { rerender } = render(composer({ focusSignal: 0 }))
     const textarea = screen.getByRole("textbox")

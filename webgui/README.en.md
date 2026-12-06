@@ -8,7 +8,7 @@ English · [简体中文](README.md)
 | --- | --- |
 | `core/` | Bind listeners, load configuration, serve authenticated management routes, and manage the gateway process |
 | `cmd/picoclaw-launcher/` | Own the browser and tray entry point, command-line flags, signals, logging, and executable updates |
-| `frontend/` | Build the embedded web UI with React, Vite, and pnpm |
+| `frontend/` | Vue 3 and Arco workbench hosting the existing React chat and administration pages. Go embeds the Vite build |
 
 ## Build and run on Windows
 
@@ -24,6 +24,8 @@ Run these commands from the repository root. The script installs the locked fron
 The default dashboard address is `http://127.0.0.1:18800`. Set `PICOCLAW_HOME` to select the runtime data directory. Set the dashboard password on first launch. Exit the existing launcher before reusing its data directory. A parallel preview needs a separate directory, dashboard port, and gateway port.
 
 ## Embed in a desktop window
+
+For local development, keep the Launcher running and run `corepack pnpm dev --port 5179 --strictPort` from `webgui/frontend`. Vite forwards the management API, media and WebSockets from the new workbench to port 18800. Sign in with the existing dashboard password. Saving source changes triggers a browser update. [Workbench](http://127.0.0.1:5179/) · [Theme packages](themes/README.md)
 
 `core.Start` returns the URL to open in the local window. API requests and the WebSocket share the dashboard origin and authentication. The host owns the window, logging, and shutdown. Share one service instance per process. The example fits a desktop entry point in this Go module. A host in a separate Go module must carry over the replacement directives from this module's go.mod.
 

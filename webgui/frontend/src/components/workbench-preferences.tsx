@@ -1,0 +1,24 @@
+import { useTranslation } from "react-i18next"
+
+import type { ToolbarPreferences } from "@/components/workbench/shell-types"
+import { useTheme } from "@/hooks/use-theme"
+
+export function useWorkbenchPreferences(): ToolbarPreferences {
+  const { i18n, t } = useTranslation()
+  const { theme, appearance, setAppearance } = useTheme()
+
+  return {
+    theme,
+    appearance,
+    language: i18n.resolvedLanguage || i18n.language || "en",
+    labels: {
+      toolbar: t("workbenchShell.actions"),
+      language: t("workbenchShell.language"),
+      switchToLight: t("workbenchShell.switchToLight"),
+      switchToDark: t("workbenchShell.switchToDark"),
+      followSystem: t("workbenchShell.followSystem"),
+    },
+    setLanguage: (language) => void i18n.changeLanguage(language),
+    setAppearance,
+  }
+}

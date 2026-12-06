@@ -1,9 +1,9 @@
-import { IconFileText, IconX } from "@tabler/icons-react"
 import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { type FilePreview, getFilePreview } from "@/api/files"
 import { Button } from "@/components/ui/button"
+import { WorkbenchIcon } from "@/components/workbench-icon"
 import { detectFileLanguage, highlightCode } from "@/lib/code-highlight"
 
 type PreviewState =
@@ -18,11 +18,9 @@ function fileName(path: string) {
 export function FilePreviewPanel({
   activePath,
   onClose,
-  width,
 }: {
   activePath: string
   onClose: () => void
-  width: number
 }) {
   const { t } = useTranslation()
   const [state, setState] = useState<PreviewState>({
@@ -63,14 +61,13 @@ export function FilePreviewPanel({
   )
 
   return (
-    <aside
+    <section
       aria-label={t("chat.filePreview", { defaultValue: "File preview" })}
-      className="bg-background flex min-h-0 min-w-0 flex-col border-l max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-30 max-sm:shadow-xl"
-      style={{ width, maxWidth: "100%" }}
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <div className="border-border flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
         <div className="text-muted-foreground flex min-w-0 items-center gap-2 text-sm">
-          <IconFileText className="size-4 shrink-0" />
+          <WorkbenchIcon name="file" className="size-4 shrink-0" />
           <span className="truncate" title={activePath}>
             {fileName(activePath)}
           </span>
@@ -87,7 +84,7 @@ export function FilePreviewPanel({
             defaultValue: "Close file preview",
           })}
         >
-          <IconX />
+          <WorkbenchIcon name="close" />
         </Button>
       </div>
 
@@ -137,6 +134,6 @@ export function FilePreviewPanel({
           </>
         )}
       </div>
-    </aside>
+    </section>
   )
 }

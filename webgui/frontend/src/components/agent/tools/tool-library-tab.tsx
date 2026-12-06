@@ -184,7 +184,7 @@ function ToolCard({
         "group bg-card border-border/40 flex flex-col shadow-none transition-all duration-300 sm:rounded-2xl",
         isBlocked
           ? "border-amber-500/30 bg-amber-50/20 dark:border-amber-900/40 dark:bg-amber-950/20"
-          : "hover:border-border/80 hover:-translate-y-[2px] hover:shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] dark:hover:shadow-[0_4px_20px_-4px_rgba(255,255,255,0.02)]",
+          : "hover:border-border/80 hover:-translate-y-[2px] hover:shadow-[0_4px_20px_-4px_oklch(0_0_none_/_0.05)] dark:hover:shadow-[0_4px_20px_-4px_oklch(1_0_none_/_0.02)]",
         isDisabled && "opacity-[0.80] hover:opacity-100",
       )}
     >

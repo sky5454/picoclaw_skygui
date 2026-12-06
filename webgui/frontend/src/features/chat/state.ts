@@ -1,27 +1,30 @@
 const LAST_SESSION_STORAGE_KEY = "picoclaw:last-session-id"
 const UNIX_MS_THRESHOLD = 1e12
 
-function readStorageValue() {
-  return (
-    globalThis.localStorage?.getItem(LAST_SESSION_STORAGE_KEY)?.trim() || ""
-  )
-}
-
 export function readStoredSessionId(): string {
-  return readStorageValue()
+  try {
+    return (
+      globalThis.sessionStorage?.getItem(LAST_SESSION_STORAGE_KEY)?.trim() || ""
+    )
+  } catch {
+    return ""
+  }
 }
 
 export function writeStoredSessionId(sessionId: string) {
-  if (sessionId) {
-    globalThis.localStorage?.setItem(LAST_SESSION_STORAGE_KEY, sessionId)
-    return
+  try {
+    if (sessionId) {
+      globalThis.sessionStorage?.setItem(LAST_SESSION_STORAGE_KEY, sessionId)
+    } else {
+      globalThis.sessionStorage?.removeItem(LAST_SESSION_STORAGE_KEY)
+    }
+  } catch {
+    // Chat remains available if the browser blocks storage.
   }
-
-  globalThis.localStorage?.removeItem(LAST_SESSION_STORAGE_KEY)
 }
 
 export function clearStoredSessionId() {
-  globalThis.localStorage?.removeItem(LAST_SESSION_STORAGE_KEY)
+  writeStoredSessionId("")
 }
 
 export function generateSessionId(): string {
@@ -51,7 +54,7 @@ export function generateSessionId(): string {
 }
 
 export function getInitialActiveSessionId(): string {
-  return readStorageValue() || generateSessionId()
+  return readStoredSessionId() || generateSessionId()
 }
 
 export function normalizeUnixTimestamp(timestamp: number): number {

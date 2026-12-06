@@ -73,7 +73,7 @@ export function SlashCommandPalette({
       aria-label={t("chat.slash.ariaLabel")}
       style={{ maxHeight: PALETTE_MAX_HEIGHT_PX }}
       className={cn(
-        "rounded-floating bg-popover text-popover-foreground absolute bottom-full left-1/2 z-30 mb-2 w-[calc(100%-0.5rem)] -translate-x-1/2 overflow-hidden p-1.5 shadow-[0_8px_24px_rgba(15,23,42,0.10)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.32)]",
+        "rounded-floating bg-popover text-popover-foreground absolute bottom-full left-1/2 z-30 mb-2 w-[calc(100%-0.5rem)] -translate-x-1/2 overflow-hidden p-1.5 shadow-[0_8px_24px_oklch(0.2076819_0.0398243_265.7548755_/_0.1)] dark:shadow-[0_12px_28px_oklch(0_0_none_/_0.32)]",
       )}
     >
       <div

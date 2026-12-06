@@ -20,32 +20,80 @@ type AnsiState = {
 const ANSI_PATTERN = new RegExp(String.raw`\u001B\[([0-9;]*)m`, "g")
 
 const ANSI_COLORS = [
-  "#4b5563",
-  "#f87171",
-  "#4ade80",
-  "#facc15",
-  "#60a5fa",
-  "#c084fc",
-  "#22d3ee",
-  "#f3f4f6",
+  "oklch(0.446112 0.0263125 256.8017589)",
+  "oklch(0.7106274 0.1661479 22.2162153)",
+  "oklch(0.8003488 0.1820604 151.7110404)",
+  "oklch(0.8605595 0.1731148 91.9356515)",
+  "oklch(0.7137401 0.1433805 254.6240244)",
+  "oklch(0.7216854 0.1766884 305.503755)",
+  "oklch(0.7971158 0.1338876 211.5301996)",
+  "oklch(0.9669556 0.002874 264.5420012)",
 ]
 
 const ANSI_BRIGHT_COLORS = [
-  "#6b7280",
-  "#fb7185",
-  "#86efac",
-  "#fde047",
-  "#93c5fd",
-  "#e879f9",
-  "#67e8f9",
-  "#ffffff",
+  "oklch(0.5510191 0.0233609 264.3637473)",
+  "oklch(0.7191861 0.1689836 13.4279839)",
+  "oklch(0.8711632 0.136267 154.4491423)",
+  "oklch(0.9052428 0.1656828 98.1108335)",
+  "oklch(0.809069 0.0955985 251.8127894)",
+  "oklch(0.7477201 0.2069718 322.1604277)",
+  "oklch(0.865073 0.1153466 207.0778037)",
+  "oklch(1 0 none)",
 ]
 
 function cloneAnsiState(state: AnsiState): AnsiState {
   return { ...state }
 }
 
-function ansi256ToHex(code: number): string {
+function linearizeSrgb(channel: number) {
+  const value = Math.min(255, Math.max(0, channel)) / 255
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+}
+
+function srgbChannelsToOklch(red: number, green: number, blue: number) {
+  const linearRed = linearizeSrgb(red)
+  const linearGreen = linearizeSrgb(green)
+  const linearBlue = linearizeSrgb(blue)
+
+  if (linearRed === linearGreen && linearGreen === linearBlue) {
+    return `oklch(${Number(Math.cbrt(linearRed).toFixed(8))} 0 none)`
+  }
+
+  // CSS Color 4 §19 matrices, with linear sRGB → XYZ → LMS combined.
+  const long = Math.cbrt(
+    0.412221469471 * linearRed +
+      0.536332537262 * linearGreen +
+      0.051445993268 * linearBlue,
+  )
+  const medium = Math.cbrt(
+    0.211903495818 * linearRed +
+      0.680699550645 * linearGreen +
+      0.107396953537 * linearBlue,
+  )
+  const short = Math.cbrt(
+    0.08830245919 * linearRed +
+      0.281718839136 * linearGreen +
+      0.629978701674 * linearBlue,
+  )
+  const lightness =
+    0.210454268309314 * long +
+    0.7936177747023054 * medium -
+    0.0040720430116193 * short
+  const a =
+    1.9779985324311684 * long -
+    2.4285922420485799 * medium +
+    0.450593709617411 * short
+  const b =
+    0.0259040424655478 * long +
+    0.7827717124575296 * medium -
+    0.8086757549230774 * short
+  const chroma = Math.hypot(a, b)
+  const hue = (Math.atan2(b, a) * 180) / Math.PI
+  const hueDegrees = hue < 0 ? hue + 360 : hue
+  return `oklch(${lightness.toFixed(8)} ${chroma.toFixed(8)} ${hueDegrees.toFixed(8)})`
+}
+
+function ansi256Color(code: number): string {
   if (code < 0 || code > 255) {
     return "inherit"
   }
@@ -64,11 +112,11 @@ function ansi256ToHex(code: number): string {
     const green = Math.floor((index % 36) / 6)
     const blue = index % 6
     const scale = [0, 95, 135, 175, 215, 255]
-    return `rgb(${scale[red]}, ${scale[green]}, ${scale[blue]})`
+    return srgbChannelsToOklch(scale[red], scale[green], scale[blue])
   }
 
   const gray = 8 + (code - 232) * 10
-  return `rgb(${gray}, ${gray}, ${gray})`
+  return srgbChannelsToOklch(gray, gray, gray)
 }
 
 function codeToColor(code: number): string | undefined {
@@ -104,7 +152,7 @@ function applyExtendedColor(
   if (mode === 5) {
     const colorCode = codes[index + 2]
     if (colorCode !== undefined) {
-      state[target] = ansi256ToHex(colorCode)
+      state[target] = ansi256Color(colorCode)
       return index + 2
     }
   }
@@ -114,7 +162,7 @@ function applyExtendedColor(
     const green = codes[index + 3]
     const blue = codes[index + 4]
     if (red !== undefined && green !== undefined && blue !== undefined) {
-      state[target] = `rgb(${red}, ${green}, ${blue})`
+      state[target] = srgbChannelsToOklch(red, green, blue)
       return index + 4
     }
   }

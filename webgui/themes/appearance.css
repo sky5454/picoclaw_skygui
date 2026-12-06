@@ -1,0 +1,42 @@
+:root { color-scheme: light dark; }
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
+
+#pc-theme-toggle .arco-icon-moon-fill,
+body[arco-theme="dark"] #pc-theme-toggle .arco-icon-sun-fill { display: none; }
+body[arco-theme="dark"] #pc-theme-toggle .arco-icon-moon-fill { display: inline-block; }
+
+.pc-lettering { position: relative; display: inline-flex; vertical-align: middle; }
+@supports (mask-image: url("")) {
+  body[arco-theme="dark"] .pc-lettering::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    /* PICO ends at x=150 and CLAW starts at x=158 in the 345px wordmark. */
+    clip-path: inset(0 55% 0 0);
+    mask: var(--wordmark-shape) center / contain no-repeat;
+    /* Lift the lettering's lightness while keeping its original blue hue. */
+    background-color: oklch(70% 0.082 248.89);
+  }
+}
+
+#pc-theme-toggle:focus-visible,
+#pc-theme-preference:focus-visible {
+  outline: 2px solid var(--primary-6);
+  outline-offset: 2px;
+}
+
+#pc-theme-preference {
+  background-color: var(--color-fill-2);
+  color: var(--color-text-1);
+  border: 1px solid var(--color-border-2);
+  border-radius: var(--border-radius-small);
+  font: inherit;
+  min-block-size: 28px;
+  padding-inline: 8px;
+}
+#pc-theme-preference option {
+  background-color: var(--color-bg-2);
+  color: var(--color-text-1);
+}

@@ -1,7 +1,11 @@
-import { getDefaultStore } from "jotai"
+import { atom, getDefaultStore } from "jotai"
 import { toast } from "sonner"
 
 import { isExecApprovalReply } from "@/features/chat/approval"
+import {
+  clearConversationWork,
+  hasConversationWork,
+} from "@/features/chat/conversation-work"
 import {
   type SessionHistoryPage,
   loadSessionMessages,
@@ -17,6 +21,7 @@ import {
   clearStoredSessionId,
   generateSessionId,
   readStoredSessionId,
+  writeStoredSessionId,
 } from "@/features/chat/state"
 import { invalidateSocket, isCurrentSocket } from "@/features/chat/websocket"
 import i18n from "@/i18n"
@@ -47,6 +52,7 @@ let activeSessionIdRef = getChatState().activeSessionId
 let initialized = false
 let unsubscribeGateway: (() => void) | null = null
 let hydratePromise: Promise<void> | null = null
+let sessionSwitchGeneration = 0
 let connectionGeneration = 0
 let reconnectTimer: number | null = null
 let reconnectAttempts = 0
@@ -62,6 +68,18 @@ const splitConnections = new Map<
     connecting: boolean
   }
 >()
+const readySplitSessionsAtom = atom<ReadonlySet<string>>(new Set<string>())
+export const splitReplySessionsAtom = atom((get) => get(readySplitSessionsAtom))
+
+function setSplitReplyReady(sessionId: string, ready: boolean) {
+  store.set(readySplitSessionsAtom, (current) => {
+    if (current.has(sessionId) === ready) return current
+    const next = new Set(current)
+    if (ready) next.add(sessionId)
+    else next.delete(sessionId)
+    return next
+  })
+}
 let unsubscribeChat: (() => void) | null = null
 let unsubscribeSplitConversations: (() => void) | null = null
 let lastSplitSyncKey = ""
@@ -303,6 +321,22 @@ function setActiveSessionId(sessionId: string, patch: Partial<ChatStoreState>) {
   updateChatStore({ ...patch, activeSessionId: sessionId })
 }
 
+function activateEmptySession() {
+  const sessionId = generateSessionId()
+  setActiveSessionId(sessionId, {
+    messages: [],
+    isTyping: false,
+    isCompacting: false,
+    compactionMarkers: [],
+    hasHydratedActiveSession: true,
+    historyStart: 0,
+    hasMoreHistory: false,
+    contextUsage: undefined,
+  })
+  clearStoredSessionId()
+  return sessionId
+}
+
 function splitSessionIds(): Set<string> {
   const activeSessionId = getChatState().activeSessionId
   return new Set(
@@ -390,6 +424,7 @@ function isCurrentSplitConnection(
 }
 
 function closeSplitConnection(sessionId: string) {
+  setSplitReplyReady(sessionId, false)
   const connection = splitConnections.get(sessionId)
   if (!connection) return
   splitConnections.delete(sessionId)
@@ -431,6 +466,7 @@ function attachSplitSocket(
 ) {
   connection.socket = socket
   connection.connecting = false
+  setSplitReplyReady(sessionId, socket.readyState === WebSocket.OPEN)
   if (setCurrentSocket && sessionId === activeSessionIdRef) {
     wsRef = socket
     isConnecting = socket.readyState === WebSocket.CONNECTING
@@ -456,6 +492,7 @@ function attachSplitSocket(
       return
     }
     connection.attempts = 0
+    setSplitReplyReady(sessionId, true)
     if (sessionId === activeSessionIdRef) {
       wsRef = socket
       isConnecting = false
@@ -472,6 +509,7 @@ function attachSplitSocket(
       return
     }
     connection.socket = null
+    setSplitReplyReady(sessionId, false)
     if (sessionId === activeSessionIdRef) {
       wsRef = null
       isConnecting = false
@@ -490,6 +528,7 @@ function attachSplitSocket(
       return
     }
     connection.socket = null
+    setSplitReplyReady(sessionId, false)
     if (sessionId === activeSessionIdRef) {
       wsRef = null
       isConnecting = false
@@ -560,7 +599,8 @@ async function connectSplitSession(
 
 function syncSplitConnections() {
   const targets =
-    store.get(gatewayAtom).status === "running"
+    store.get(gatewayAtom).status === "running" &&
+    !needsActiveSessionHydration()
       ? splitSessionIds()
       : new Set<string>()
   const key = `${store.get(gatewayAtom).status}:${getChatState().activeSessionId}:${[...targets].sort().join(",")}`
@@ -843,10 +883,13 @@ export async function hydrateActiveSession() {
     return
   }
 
-  hydratePromise = loadSessionMessages(storedSessionId)
+  const hydration = loadSessionMessages(storedSessionId)
     .then((historyPage) => {
       const currentState = getChatState()
-      if (currentState.activeSessionId !== storedSessionId) {
+      if (
+        hydratePromise !== hydration ||
+        currentState.activeSessionId !== storedSessionId
+      ) {
         return
       }
 
@@ -880,34 +923,22 @@ export async function hydrateActiveSession() {
       })
     })
     .catch((error) => {
+      if (
+        hydratePromise !== hydration ||
+        getChatState().activeSessionId !== storedSessionId
+      ) {
+        return
+      }
+
       console.error("Failed to restore last session history:", error)
-
-      const currentState = getChatState()
-      if (currentState.activeSessionId !== storedSessionId) {
-        return
-      }
-
-      if (currentState.messages.length > 0) {
-        updateChatStore({ hasHydratedActiveSession: true })
-        return
-      }
-
-      clearStoredSessionId()
-      updateChatStore({
-        messages: [],
-        isTyping: false,
-        isCompacting: false,
-        compactionMarkers: [],
-        hasHydratedActiveSession: true,
-        historyStart: 0,
-        hasMoreHistory: false,
-      })
+      activateEmptySession()
     })
     .finally(() => {
-      hydratePromise = null
+      if (hydratePromise === hydration) hydratePromise = null
     })
 
-  return hydratePromise
+  hydratePromise = hydration
+  return hydration
 }
 
 export async function loadOlderChatHistory(
@@ -1035,6 +1066,7 @@ export function sendChatMessage({
         payload,
       }),
     )
+    writeStoredSessionId(sessionId)
     return true
   } catch (error) {
     console.error("Failed to send pico message:", error)
@@ -1048,7 +1080,53 @@ export function sendChatMessage({
   }
 }
 
+export function sendSplitChatMessage(sessionId: string, content: string) {
+  const text = content.trim()
+  const socket = splitConnections.get(sessionId)?.socket
+  if (
+    !text ||
+    store.get(gatewayAtom).status !== "running" ||
+    sessionId === getChatState().activeSessionId ||
+    !splitSessionIds().has(sessionId) ||
+    !socket ||
+    socket.readyState !== WebSocket.OPEN ||
+    store.get(splitSessionStatesAtom)[sessionId]?.isTyping
+  ) {
+    return false
+  }
+
+  const timestamp = Date.now()
+  const id = `msg-${++msgIdCounter}-${timestamp}`
+  try {
+    socket.send(JSON.stringify({ type: "message.send", id, payload: { content: text, attachments: [] } }))
+  } catch {
+    return false
+  }
+
+  const clearsHistory = clearsConversationHistory(text)
+  updateSplitSessionState(sessionId, (previous) => ({
+    messages: [
+      ...(clearsHistory ? [] : previous.messages),
+      {
+        id,
+        role: "user",
+        content: text,
+        ...(isExecApprovalReply(text) ? { control: "approval_reply" } : {}),
+        timestamp,
+      },
+    ],
+    isTyping: true,
+    isCompacting: false,
+    ...(clearsHistory
+      ? { compactionMarkers: [], contextUsage: undefined, historyStart: 0, hasMoreHistory: false }
+      : {}),
+  }))
+  setSessionRunning(sessionId, true, timestamp)
+  return true
+}
+
 export async function switchChatSession(sessionId: string) {
+  const generation = ++sessionSwitchGeneration
   if (sessionId === activeSessionIdRef) {
     return
   }
@@ -1066,6 +1144,7 @@ export async function switchChatSession(sessionId: string) {
           contextUsage: cachedSplitState.contextUsage,
         }
       : await loadSessionMessages(sessionId)
+    if (generation !== sessionSwitchGeneration) return
     const currentState = getChatState()
     const sharesSplitGroup = store
       .get(splitConversationsAtom)
@@ -1132,6 +1211,7 @@ export async function switchChatSession(sessionId: string) {
       }
     }
   } catch (error) {
+    if (generation !== sessionSwitchGeneration) return
     console.error("Failed to load session history:", error)
     toast.error(i18n.t("chat.historyOpenFailed"))
   }
@@ -1139,22 +1219,19 @@ export async function switchChatSession(sessionId: string) {
 
 export async function newChatSession(force = false) {
   store.set(composerFocusSignalAtom, (signal) => signal + 1)
-  if (!force && getChatState().messages.length === 0) {
+  const state = getChatState()
+  ++sessionSwitchGeneration
+  if (
+    !force &&
+    state.hasHydratedActiveSession &&
+    state.messages.length === 0 &&
+    !hasConversationWork(state.activeSessionId)
+  ) {
     return undefined
   }
 
   disconnectChatInternal({ clearDesiredConnection: false })
-  const sessionId = generateSessionId()
-  setActiveSessionId(sessionId, {
-    messages: [],
-    isTyping: false,
-    isCompacting: false,
-    compactionMarkers: [],
-    hasHydratedActiveSession: true,
-    historyStart: 0,
-    hasMoreHistory: false,
-    contextUsage: undefined,
-  })
+  const sessionId = activateEmptySession()
 
   if (store.get(gatewayAtom).status === "running") {
     shouldMaintainConnection = true
@@ -1224,6 +1301,9 @@ export function initializeChatStore() {
 }
 
 export function teardownChatStore() {
+  clearConversationWork()
+  ++sessionSwitchGeneration
+  hydratePromise = null
   if (onlineListener) {
     window.removeEventListener("online", onlineListener)
     onlineListener = null

@@ -25,7 +25,7 @@ Open <http://127.0.0.1:18800/> and sign in. The server starts the sibling Core v
 
 On Windows x64, `.\webgui\build.ps1 -PackageRelease` makes both Windows Web archives alongside the installer and standalone Core. On Linux, `GOARCH=amd64 bash webgui/build.sh` or `GOARCH=arm64 bash webgui/build.sh` selects the matching archive. Both build scripts use the Go version and Core revision pinned in `webgui/go.mod`.
 
-Run [WebGUI release](https://github.com/sky5454/picoclaw_skygui/actions/workflows/webgui-release.yml) manually on the candidate branch to build and download verified artifacts. The workflow builds the frontend once and reuses it for every package. It checks both executable architectures and the pinned Core in every archive, starts the Windows x64 and both Linux archives, and runs a browser smoke test on Linux x64. Pushing a new `webgui-*` tag runs the same checks and attaches the assets and checksums to a draft for review.
+Run [WebGUI release](https://github.com/sky5454/picoclaw_skygui/actions/workflows/webgui-release.yml) manually on the candidate branch to build and download verified artifacts. The workflow builds the frontend once and reuses it for every package. It checks both executable architectures and the pinned Core in every archive, starts all four archives on matching runners, and runs a browser smoke test on Linux x64. Pushing a new `webgui-*` tag runs the same checks and attaches the assets and checksums to a draft for review.
 
 ## 简体中文
 
@@ -48,4 +48,4 @@ Run [WebGUI release](https://github.com/sky5454/picoclaw_skygui/actions/workflow
 
 在 Windows x64 运行 `.\webgui\build.ps1 -PackageRelease`，生成两个 Windows 纯 Web 包、桌面安装包和独立 Core。在 Linux 用 `GOARCH=amd64 bash webgui/build.sh` 或 `GOARCH=arm64 bash webgui/build.sh` 指定目标架构。两个脚本都沿用 `webgui/go.mod` 锁定的 Go 工具链和 Core 版本。
 
-在候选分支手动运行 [WebGUI release](https://github.com/sky5454/picoclaw_skygui/actions/workflows/webgui-release.yml) 可构建、验收和下载构件。所有包复用一次前端构建。流程核对每个包内程序的架构和 Core 固定版本，并实际启动 Windows x64 和两个 Linux 包。Linux x64 还会跑浏览器测试。推送新的 `webgui-*` 标签后，流程会运行同样的检查，并将产物和校验值附到发布草稿。
+在候选分支手动运行 [WebGUI release](https://github.com/sky5454/picoclaw_skygui/actions/workflows/webgui-release.yml) 可构建、验收和下载构件。所有包复用一次前端构建。流程核对每个包内程序的架构和 Core 固定版本，并实际在对应架构的运行器上启动全部四个包。Linux x64 还会跑浏览器测试。推送新的 `webgui-*` 标签后，流程会运行同样的检查，并将产物和校验值附到发布草稿。

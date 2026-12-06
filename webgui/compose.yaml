@@ -1,0 +1,19 @@
+services:
+  picoclaw-web:
+    build:
+      context: ..
+      dockerfile: webgui/Dockerfile
+    init: true
+    ports:
+      - "127.0.0.1:18800:18800"
+    volumes:
+      - picoclaw-data:/var/lib/picoclaw
+    secrets:
+      - picoclaw-dashboard-password
+
+volumes:
+  picoclaw-data:
+
+secrets:
+  picoclaw-dashboard-password:
+    file: "${PICOCLAW_PASSWORD_FILE:-./secrets/picoclaw-dashboard-password}"

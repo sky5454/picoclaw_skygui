@@ -28,6 +28,8 @@ WebGUI 仓库维护前端和后端，Agent 引擎由本体仓库的 `webgui_core
 
 首次打开工作台时设置面板密码。关闭窗口会将应用留在托盘。托盘菜单可打开桌面窗口或网页版，也可以重启网关。桌面和浏览器可以同时连接同一实例。选择「退出」会停止桌面服务及它启动的网关。同一个数据目录再次启动桌面程序时，会唤醒已有窗口。
 
+用 `.\webgui\build.ps1 -DesktopOnly` 可以单独构建桌面和 Web 后端。运行时把相配的核心放在同目录，或通过 `PICOCLAW_BINARY` 指定。使用独立构建的核心打包时，运行 `.\webgui\build.ps1 -PackageRelease -CoreBinary 'I:\build\picoclaw.exe'`。脚本从 Go 二进制元数据核对命令、系统、架构和固定版本，原样打包该文件。
+
 ### 打包与安装 Windows x64 发布版
 
 在仓库根目录运行 `.\webgui\build.ps1 -PackageRelease`。发布文件位于 `webgui/build/release`，包括独立的 `picoclaw.exe` 和桌面/Web 自解压 ZIP `PicoClaw-WebGUI-windows-amd64-setup.exe`。
@@ -67,6 +69,14 @@ $env:PICOCLAW_HOME = 'I:\PicoClaw\data'
 桌面窗口使用 Wails 原生对话框选择文件和文件夹，以及选择导出的保存位置。选定的文件通过限时、一次性的传输凭据读写。传输同时要求面板登录和桌面窗口凭据。浏览器版在各项功能支持的范围内使用浏览器的文件选择、剪贴板与下载功能。
 
 `core.Start` 返回普通面板地址 `URL` 和用于本地启动的 `LaunchURL`。`LaunchURL` 可能携带一次性登录凭据，桌面窗口的启动地址还会附加进程内的原生桥接凭据。日志和对外展示使用普通的 `URL`。
+
+## 本机工作台 Shell
+
+在「工具」的命令执行设置中开启「允许本机工作台执行命令」。默认关闭。桌面窗口和直接登录本机回环地址的浏览器共用这个开关。保存后网关重新加载权限。远程渠道使用独立的 `allow_remote` 配置。命令审批与工作目录限制继续作用于本机请求。Vite 开发代理转发的请求按代理来源处理，验证本机权限请访问实际后端地址。
+
+![本机工作台允许执行命令，远程权限关闭，使用演示配置](../docs/screenshots/local-exec-settings.png)
+
+Windows 设置中可以选择登录时静默启动。开启轻量模式后，关闭窗口会在设置的等待时间后释放 WebView，网关继续接收消息；从托盘再次打开会重建窗口。
 
 ## 前端开发
 

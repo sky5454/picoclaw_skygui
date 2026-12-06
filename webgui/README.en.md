@@ -62,11 +62,23 @@ For direct launch and launch at sign-in, an executable in `bin` uses the install
 
 Standard installations use `~/.picoclaw`. Set `PICOCLAW_HOME` to choose the data directory. The config file defaults to `config.json` in that directory. Use `PICOCLAW_CONFIG` or the final positional argument to select another config. Windows stores the WebView2 profile and cache in `desktop/webview2` under the data directory. Set `PICOCLAW_BINARY` to use a specific gateway executable. The default is `picoclaw.exe` next to the desktop executable. A parallel preview needs a separate data directory and dashboard port. Each data directory has its own gateway IPC endpoint.
 
+### Building the desktop independently
+
+Run `.\webgui\build.ps1 -DesktopOnly` from the repository root to build the workbench. Place the matching agent executable next to it or set `PICOCLAW_BINARY`. To package an independently built core, run `.\webgui\build.ps1 -PackageRelease -CoreBinary 'I:\build\picoclaw.exe'`. The packager checks the Go command path, OS, architecture and pinned revision before copying the binary unchanged.
+
 ### Native file actions and the browser
 
 The desktop window uses Wails native dialogs to select files and folders and choose where to save exports. File transfers use expiring, single-use credentials and require both dashboard authentication and the desktop window credential. Browser mode uses browser file selection, clipboard, and downloads where supported.
 
 `core.Start` returns the ordinary dashboard `URL` and a `LaunchURL` for the local view. The latter may contain a one-time login grant. The desktop host also adds an in-process credential to its window launch URL. Use the ordinary `URL` for logging and display.
+
+## Local workbench shell
+
+Enable local command execution in the Tools settings. It defaults to off and applies to the desktop window and authenticated browsers connecting directly to the loopback dashboard. Saving reloads the policy. Remote channels have a separate `allow_remote` setting. Existing command approval and workspace restrictions still apply. Use the backend address to verify local permissions, since the Vite development server forwards requests through a proxy.
+
+![Local command execution enabled for the workbench with remote access disabled, using demo settings](../docs/screenshots/local-exec-settings.png)
+
+On Windows, silent startup opens the tray at sign-in. Lightweight mode releases the WebView after the configured delay when the window is closed. The gateway keeps running, and opening the workbench from the tray creates the window again.
 
 ## Frontend development
 

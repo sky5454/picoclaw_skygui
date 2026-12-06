@@ -136,31 +136,44 @@ def tcp_listeners(pid):
     return listening
 
 
-def check_gateway(core, env, home, client):
-    with running([str(core), "gateway", "-E"], env, home / "gateway-smoke.log") as child:
-        def core_is_healthy():
-            if child.poll() is not None:
-                raise RuntimeError(f"Core stopped before health: exit {child.returncode}")
-            return subprocess.run(
-                [str(core), "gateway", "health"],
-                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
-            ).returncode == 0
+def gateway_pid_file(home):
+    return home / ".picoclaw.pid"
 
-        wait_for("real Core IPC health", core_is_healthy)
-        pid_file = home / ".picoclaw.pid"
-        metadata = json.loads(pid_file.read_text())
-        assert metadata["pid"] == child.pid
-        assert metadata["transport"] == "ipc"
-        assert not metadata.get("host") and not metadata.get("port")
-        assert not tcp_listeners(child.pid), "Core is listening on an unexpected TCP port"
 
-        def web_sees_core():
-            status = json.loads(client.expect("GET", "/api/gateway/status"))
-            return status.get("gateway_status") == "running" and status.get("pid") == child.pid
+def check_gateway(core, env, home, client, web):
+    def gateway_record():
+        if web.poll() is not None:
+            raise RuntimeError(f"Web stopped before Core health: exit {web.returncode}")
+        record = json.loads(gateway_pid_file(home).read_text())
+        status = json.loads(client.expect("GET", "/api/gateway/status"))
+        if status.get("gateway_status") == "running" and status.get("pid") == record.get("pid"):
+            return record
+        return None
 
-        wait_for("Web API discovering Core over its private IPC endpoint", web_sees_core)
-        print("PASS: Web lifecycle API sees real Core IPC; Core owns no TCP listener", flush=True)
-    wait_for("gateway PID file removed on shutdown", lambda: not pid_file.exists())
+    metadata = wait_for("Web to launch its own Core and discover it over IPC", gateway_record)
+    pid = metadata["pid"]
+    assert isinstance(pid, int) and pid > 1 and pid != web.pid
+    assert metadata["transport"] == "ipc"
+    assert not metadata.get("host") and not metadata.get("port")
+    process_dir = pathlib.Path("/proc") / str(pid)
+    assert (process_dir / "exe").samefile(core), "gateway is not the packaged sibling binary"
+    parent_line = next(line for line in (process_dir / "status").read_text().splitlines()
+                       if line.startswith("PPid:"))
+    assert int(parent_line.split()[1]) == web.pid, "gateway is not a child of the Web process"
+    subprocess.run(
+        [str(core), "gateway", "health"],
+        env=env, check=True, stdout=subprocess.DEVNULL, timeout=5,
+    )
+    assert not tcp_listeners(pid), "Core is listening on an unexpected TCP port"
+    print("PASS: Web starts and owns its packaged Core over private IPC; Core owns no TCP listener", flush=True)
+    return pid
+
+
+def wait_for_web_gateway_shutdown(home, gateway_pid):
+    def gateway_stopped():
+        return not gateway_pid_file(home).exists() and not pathlib.Path("/proc", str(gateway_pid)).exists()
+
+    wait_for("Web shutdown removing its Core child and PID file", gateway_stopped)
 
 
 def smoke_binary(binary_dir, chrome, scratch, password_file, password):
@@ -191,22 +204,27 @@ def smoke_binary(binary_dir, chrome, scratch, password_file, password):
     with socket.socket() as listener:
         assert listener.connect_ex(("127.0.0.1", port)) != 0
 
-    with running(args + ["-password-file", str(password_file)], env, scratch / "web-first.log"):
+    with running(args + ["-password-file", str(password_file)], env, scratch / "web-first.log") as web:
         client = Client(base)
         wait_for("Web bootstrap", lambda: ready(client))
         check_anonymous(client, password)
-        subprocess.run(["node", str(browser), chrome, base, str(password_file), "first"],
-                       env=env, check=True, timeout=90)
         client.login(password)
         assert_model_disabled(client.config())
-        check_gateway(core, env, profile, client)
+        first_pid = check_gateway(core, env, profile, client, web)
+        subprocess.run(["node", str(browser), chrome, base, str(password_file), "first"],
+                       env=env, check=True, timeout=90)
+    wait_for_web_gateway_shutdown(profile, first_pid)
 
-    with running(args, env, scratch / "web-restart.log"):
+    with running(args, env, scratch / "web-restart.log") as web:
         client = Client(base)
         wait_for("Web restart without password file", lambda: ready(client))
         check_anonymous(client, password)
+        client.login(password)
+        restarted_pid = check_gateway(core, env, profile, client, web)
+        assert restarted_pid != first_pid
         subprocess.run(["node", str(browser), chrome, base, str(password_file), "restart"],
                        env=env, check=True, timeout=90)
+    wait_for_web_gateway_shutdown(profile, restarted_pid)
 
 
 def docker(*args):
@@ -233,7 +251,11 @@ def container(image, volume, name, password_file=None):
         subprocess.run(["docker", "logs", "--tail", "80", name], check=False, timeout=10)
         raise
     finally:
-        subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL, check=False, timeout=20)
+        stopped = subprocess.run(["docker", "stop", "-t", "12", name],
+                                 stdout=subprocess.DEVNULL, check=False, timeout=20)
+        if stopped.returncode != 0:
+            subprocess.run(["docker", "rm", "-f", name],
+                           stdout=subprocess.DEVNULL, check=False, timeout=20)
 
 
 def smoke_docker(image, password_file, password):
@@ -286,6 +308,17 @@ def check_compose():
     print("PASS: Compose uses loopback HTTP, a named persistent volume, and a file secret")
 
 
+def smoke_compose_runtime(base, secret_path):
+    password = secret_path.read_text().strip()
+    client = Client(base)
+    wait_for("Compose service first startup", lambda: ready(client))
+    check_anonymous(client, password)
+    client.login(password)
+    assert b'type="module"' in client.expect("GET", "/")
+    assert_model_disabled(client.config())
+    print("PASS: docker compose up serves the dashboard and its file-secret login")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
@@ -295,9 +328,15 @@ def main():
     docker_args = modes.add_parser("docker")
     docker_args.add_argument("image")
     modes.add_parser("compose")
+    compose_runtime = modes.add_parser("compose-runtime")
+    compose_runtime.add_argument("base")
+    compose_runtime.add_argument("password_file", type=pathlib.Path)
     args = parser.parse_args()
     if args.mode == "compose":
         check_compose()
+        return
+    if args.mode == "compose-runtime":
+        smoke_compose_runtime(args.base, args.password_file)
         return
     with tempfile.TemporaryDirectory(prefix="picoclaw-linux-smoke-") as work:
         scratch = pathlib.Path(work)

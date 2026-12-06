@@ -51,6 +51,7 @@ jobs:
           GOFLAGS: '-tags=production,goolm,stdjson'
         run: |
           go test -count=1 -p 2 ./cmd/picoclaw-web ./backend/dashboardauth ./backend/middleware
+          go test -count=1 -p 2 ./backend -run 'Test.*Password'
           go test -count=1 -p 2 ./backend/api -run '^TestLauncherAuth'
       - name: Exercise the pure Web package in Chrome
         run: |
@@ -80,12 +81,23 @@ jobs:
       - name: Verify Compose configuration, build, and exercise the non-root image
         run: |
           set -euo pipefail
-          export PICOCLAW_PASSWORD_FILE="$RUNNER_TEMP/compose-smoke-password"
           umask 077
+          secret_dir=$(mktemp -d "$RUNNER_TEMP/picoclaw-compose.XXXXXXXX")
+          export PICOCLAW_PASSWORD_FILE="$secret_dir/dashboard-password"
           openssl rand -hex 20 > "$PICOCLAW_PASSWORD_FILE"
+          chmod 0444 "$PICOCLAW_PASSWORD_FILE"
           compose=(docker compose -p picoclaw-linux-smoke -f webgui/compose.yaml)
+          cleanup() {
+            "${compose[@]}" down --volumes --timeout 10 || true
+            rm -f "$PICOCLAW_PASSWORD_FILE"
+            rmdir "$secret_dir"
+          }
+          trap cleanup EXIT
           "${compose[@]}" config --format json | python3 webgui/scripts/linux-smoke.py compose
           "${compose[@]}" build picoclaw-web
           image=$("${compose[@]}" config --images picoclaw-web)
           docker image inspect "$image" >/dev/null
           python3 webgui/scripts/linux-smoke.py docker "$image"
+          "${compose[@]}" up -d --no-build
+          published=$("${compose[@]}" port picoclaw-web 18800)
+          python3 webgui/scripts/linux-smoke.py compose-runtime "http://$published" "$PICOCLAW_PASSWORD_FILE"

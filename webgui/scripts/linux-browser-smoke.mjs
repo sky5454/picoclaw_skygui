@@ -20,6 +20,7 @@ const browser = spawn(
     "--no-first-run",
     "--remote-debugging-address=127.0.0.1",
     "--remote-debugging-port=0",
+    "--remote-allow-origins=*",
     "--window-size=1280,800",
     `--user-data-dir=${profile}`,
     "about:blank",

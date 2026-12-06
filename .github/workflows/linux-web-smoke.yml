@@ -1,0 +1,91 @@
+name: Linux Web and Docker smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - sky5454/linux-web-smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-web-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  binary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: webgui/go.mod
+          cache-dependency-path: webgui/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Prepare the package manager
+        run: corepack enable
+      - name: Restore the pnpm store
+        uses: actions/cache@v5
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-webgui-pnpm-10-${{ hashFiles('webgui/frontend/pnpm-lock.yaml') }}
+      - name: Build and extract the Linux release archive
+        run: |
+          set -euo pipefail
+          bash webgui/build.sh
+          mkdir -p "$RUNNER_TEMP/picoclaw-release"
+          tar -xzf webgui/build/PicoClaw-WebGUI-linux-amd64.tar.gz -C "$RUNNER_TEMP/picoclaw-release"
+          test -x "$RUNNER_TEMP/picoclaw-release/PicoClaw-WebGUI-linux-amd64/bin/picoclaw"
+          test -x "$RUNNER_TEMP/picoclaw-release/PicoClaw-WebGUI-linux-amd64/bin/picoclaw-web"
+      - name: Test the Linux host and dashboard authentication
+        working-directory: webgui
+        env:
+          CGO_ENABLED: '0'
+          GOWORK: 'off'
+          GOFLAGS: '-tags=production,goolm,stdjson'
+        run: |
+          go test -count=1 -p 2 ./cmd/picoclaw-web ./backend/dashboardauth ./backend/middleware
+          go test -count=1 -p 2 ./backend/api -run '^TestLauncherAuth'
+      - name: Exercise the pure Web package in Chrome
+        run: |
+          set -euo pipefail
+          if command -v google-chrome >/dev/null; then
+            chrome=$(command -v google-chrome)
+          else
+            chrome=$(command -v chromium)
+          fi
+          "$chrome" --version
+          python3 webgui/scripts/linux-smoke.py binary "$RUNNER_TEMP/picoclaw-release/PicoClaw-WebGUI-linux-amd64/bin" "$chrome"
+      - name: Upload the verified Linux archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: PicoClaw-WebGUI-linux-amd64
+          path: webgui/build/PicoClaw-WebGUI-linux-amd64.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify Compose configuration, build, and exercise the non-root image
+        run: |
+          set -euo pipefail
+          export PICOCLAW_PASSWORD_FILE="$RUNNER_TEMP/compose-smoke-password"
+          umask 077
+          openssl rand -hex 20 > "$PICOCLAW_PASSWORD_FILE"
+          compose=(docker compose -p picoclaw-linux-smoke -f webgui/compose.yaml)
+          "${compose[@]}" config --format json | python3 webgui/scripts/linux-smoke.py compose
+          "${compose[@]}" build picoclaw-web
+          image=$("${compose[@]}" config --images picoclaw-web)
+          docker image inspect "$image" >/dev/null
+          python3 webgui/scripts/linux-smoke.py docker "$image"

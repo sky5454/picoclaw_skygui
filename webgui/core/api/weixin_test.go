@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"os"
@@ -23,7 +24,7 @@ func TestSaveWeixinBindingReturnsSuccessWhenRestartFails(t *testing.T) {
 	}
 
 	originalHealthGet := gatewayHealthGet
-	gatewayHealthGet = func(url string, timeout time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body: io.NopCloser(strings.NewReader(

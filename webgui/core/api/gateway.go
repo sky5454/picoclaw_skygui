@@ -3,11 +3,11 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,9 +21,9 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/gatewayipc"
 	"github.com/sipeed/picoclaw/pkg/health"
 	"github.com/sipeed/picoclaw/pkg/logger"
-	"github.com/sipeed/picoclaw/pkg/netbind"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
 	"github.com/sipeed/picoclaw/pkg/providers"
 	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
@@ -31,6 +31,7 @@ import (
 
 // gateway holds the state for the managed gateway process.
 var gateway = struct {
+	lifecycleMu         sync.Mutex
 	mu                  sync.Mutex
 	cmd                 *exec.Cmd
 	exited              chan struct{}
@@ -40,7 +41,7 @@ var gateway = struct {
 	runtimeStatus       string
 	startupDeadline     time.Time
 	logs                *LogBuffer
-	pidData             *ppid.PidFileData // pid file data read from picoclaw.pid.json
+	pidData             *ppid.PidFileData // verified gateway identity from .picoclaw.pid
 	picoToken           string            // cached raw pico token for upstream gateway proxy injection
 }{
 	runtimeStatus: "stopped",
@@ -107,199 +108,56 @@ var (
 	gatewayRestartPollInterval    = 100 * time.Millisecond
 	gatewayExecCommand            = exec.Command
 	gatewayKillProcessGroup       = utils.KillLauncherProcessGroup
+	gatewayProcessIdentity        = isGatewayProcess
 )
 
-var gatewayHealthGet = func(url string, timeout time.Duration) (*http.Response, error) {
-	client := http.Client{Timeout: timeout}
-	return client.Get(url)
-}
-
-var gatewayProcessMatcher = isLikelyGatewayProcess
-
-// getGatewayHealth checks the gateway health endpoint and returns the status response.
-// Returns (*health.StatusResponse, statusCode, error). If error is not nil, the other values are not valid.
-func (h *Handler) getGatewayHealth(cfg *config.Config, timeout time.Duration) (*health.StatusResponse, int, error) {
-	// Prefer port/host from pidData when available.
-	var port int
-	var host string
-	gateway.mu.Lock()
-	if d := gateway.pidData; d != nil && d.Port > 0 {
-		port = d.Port
-		host = gatewayProbeHost(d.Host)
-	}
-	gateway.mu.Unlock()
-	if port == 0 {
-		port = 18790
-		if cfg != nil && cfg.Gateway.Port != 0 {
-			port = cfg.Gateway.Port
-		}
-	}
-	if host == "" {
-		host = gatewayProbeHost(h.effectiveGatewayBindHost(cfg))
-	}
-
-	url := "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/health"
-
-	return getGatewayHealthByURL(url, timeout)
-}
-
-func getGatewayHealthByURL(url string, timeout time.Duration) (*health.StatusResponse, int, error) {
-	resp, err := gatewayHealthGet(url, timeout)
+var gatewayHealthGet = func(h *Handler, ctx context.Context, timeout time.Duration) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gatewayipc.BaseURL+"/health", nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
+	}
+	return h.doGatewayRequest(req, timeout)
+}
+
+func (h *Handler) validateGatewayPID(ctx context.Context, data *ppid.PidFileData) error {
+	if data == nil || data.PID <= 0 {
+		return errors.New("invalid gateway PID record")
+	}
+	if data.Transport != gatewayTransportIPC {
+		return fmt.Errorf("gateway PID %d uses an older transport; stop it before starting the IPC gateway", data.PID)
+	}
+
+	resp, err := gatewayHealthGet(h, ctx, 800*time.Millisecond)
+	if err != nil {
+		return fmt.Errorf("gateway PID %d IPC health check: %w", data.PID, err)
 	}
 	defer resp.Body.Close()
-
-	var healthResponse health.StatusResponse
-	if decErr := json.NewDecoder(resp.Body).Decode(&healthResponse); decErr != nil {
-		return nil, resp.StatusCode, decErr
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("gateway IPC health check returned status %d", resp.StatusCode)
 	}
 
-	return &healthResponse, resp.StatusCode, nil
-}
-
-// isLikelyGatewayProcess returns whether PID appears to be a picoclaw gateway
-// process plus whether inspection was conclusive on this platform/environment.
-func isLikelyGatewayProcess(pid int) (bool, bool) {
-	if pid <= 0 {
-		return false, true
+	var status health.StatusResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&status); err != nil {
+		return fmt.Errorf("decode gateway IPC health response: %w", err)
 	}
-
-	if runtime.GOOS == "windows" {
-		psCmd := fmt.Sprintf(
-			`$p=Get-CimInstance Win32_Process -Filter "ProcessId = %d"; if ($null -eq $p) { "" } else { $p.CommandLine }`,
-			pid,
-		)
-		out, err := launcherExecCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd).Output()
-		if err == nil {
-			cmdline := strings.TrimSpace(string(out))
-			if cmdline != "" {
-				return looksLikeGatewayCommandLine(cmdline), true
-			}
-		}
-
-		// Fallback: determine only whether the process still exists.
-		out, err = launcherExecCommand("tasklist", "/FI", "PID eq "+strconv.Itoa(pid), "/FO", "CSV", "/NH").Output()
-		if err != nil {
-			return false, false
-		}
-		line := strings.ToLower(strings.TrimSpace(string(out)))
-		if line == "" {
-			return false, true
-		}
-		// A CSV row means the process exists, but may have a custom executable
-		// name we cannot classify here.
-		if strings.HasPrefix(line, "\"") {
-			if strings.Contains(line, "\"picoclaw.exe\"") {
-				return true, true
-			}
-			return false, true
-		}
-		if strings.Contains(line, "no tasks are running") {
-			return false, true
-		}
-		return false, true
-	}
-
-	out, err := launcherExecCommand("ps", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
-	if err != nil {
-		return false, false
-	}
-	cmdline := strings.ToLower(strings.TrimSpace(string(out)))
-	if cmdline == "" {
-		return false, true
-	}
-	return looksLikeGatewayCommandLine(cmdline), true
-}
-
-// looksLikeGatewayCommandLine checks whether a process command line likely
-// represents "picoclaw gateway ..." regardless of executable filename.
-func looksLikeGatewayCommandLine(cmdline string) bool {
-	fields := strings.Fields(strings.ToLower(strings.TrimSpace(cmdline)))
-	if len(fields) == 0 {
-		return false
-	}
-	for _, f := range fields {
-		token := strings.Trim(f, `"'`)
-		if token == "gateway" || strings.HasSuffix(token, "/gateway") || strings.HasSuffix(token, `\gateway`) {
-			return true
-		}
-	}
-	return false
-}
-
-func (h *Handler) getGatewayHealthForPidData(
-	pidData *ppid.PidFileData,
-	cfg *config.Config,
-	timeout time.Duration,
-) (*health.StatusResponse, int, error) {
-	if pidData == nil {
-		return nil, 0, errors.New("nil pid data")
-	}
-
-	port := pidData.Port
-	if port == 0 {
-		port = 18790
-		if cfg != nil && cfg.Gateway.Port != 0 {
-			port = cfg.Gateway.Port
-		}
-	}
-
-	host := gatewayProbeHost(strings.TrimSpace(pidData.Host))
-	if host == "" {
-		host = gatewayProbeHost(h.effectiveGatewayBindHost(cfg))
-	}
-	if host == "" {
-		host = netbind.ResolveAdaptiveLoopbackHost()
-	}
-
-	url := "http://" + net.JoinHostPort(host, strconv.Itoa(port)) + "/health"
-	return getGatewayHealthByURL(url, timeout)
-}
-
-func (h *Handler) validateGatewayPidData(
-	pidData *ppid.PidFileData,
-	cfg *config.Config,
-) (ok bool, decisive bool, reason string) {
-	if pidData == nil || pidData.PID <= 0 {
-		return false, true, "invalid pid data"
-	}
-
-	if gatewayProcess, inspected := gatewayProcessMatcher(pidData.PID); inspected {
-		if !gatewayProcess {
-			return false, true, "pid process command is not picoclaw gateway"
-		}
-		return true, true, ""
-	}
-
-	healthResp, statusCode, err := h.getGatewayHealthForPidData(pidData, cfg, 800*time.Millisecond)
-	if err != nil {
-		return false, false, fmt.Sprintf("health probe failed: %v", err)
-	}
-	if statusCode != http.StatusOK {
-		return false, false, fmt.Sprintf("health endpoint returned status %d", statusCode)
-	}
-	if healthResp.PID > 0 && healthResp.PID != pidData.PID {
-		return false, true, fmt.Sprintf("health pid mismatch: pidFile=%d, health=%d", pidData.PID, healthResp.PID)
-	}
-	return true, true, ""
-}
-
-func (h *Handler) sanitizeGatewayPidData(pidData *ppid.PidFileData, cfg *config.Config) *ppid.PidFileData {
-	if pidData == nil {
-		return nil
-	}
-
-	ok, decisive, reason := h.validateGatewayPidData(pidData, cfg)
-	if ok {
-		return pidData
-	}
-
-	logger.Warnf("ignore pid file for PID %d: %s", pidData.PID, reason)
-	if decisive && ppid.RemovePidFileIfPID(globalConfigDir(), pidData.PID) {
-		logger.Warnf("removed stale pid file for PID %d", pidData.PID)
+	if status.PID != data.PID {
+		return fmt.Errorf("gateway IPC health PID mismatch: file %d, IPC %d", data.PID, status.PID)
 	}
 	return nil
+}
+
+// readGatewayPID checks that the live process in the PID file is serving this
+// home's IPC endpoint. Preserve live PID files so a concurrent or older gateway
+// cannot accidentally be replaced or stopped by the launcher.
+func (h *Handler) readGatewayPID(ctx context.Context) (*ppid.PidFileData, error) {
+	data := ppid.ReadPidFileWithCheck(h.gatewayHome)
+	if data == nil {
+		return nil, nil
+	}
+	if err := h.validateGatewayPID(ctx, data); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 // registerGatewayRoutes binds gateway lifecycle endpoints to the ServeMux.
@@ -315,42 +173,21 @@ func (h *Handler) registerGatewayRoutes(mux *http.ServeMux) {
 // TryAutoStartGateway checks whether gateway start preconditions are met and
 // starts it when possible. Intended to be called by the backend at startup.
 func (h *Handler) TryAutoStartGateway() {
-	// Check PID file first to detect an already-running gateway.
-	pidData := h.sanitizeGatewayPidData(ppid.ReadPidFileWithCheck(globalConfigDir()), nil)
-	if pidData != nil {
-		gateway.mu.Lock()
-		ready, reason, err := h.gatewayStartReady()
-		if err != nil {
-			logger.ErrorC("gateway", fmt.Sprintf("Skip auto-starting gateway: %v", err))
-			gateway.mu.Unlock()
-			return
-		}
-		logger.Infof("ready: %v, reason: %s", ready, reason)
-		if !ready {
-			logger.InfoC("gateway", fmt.Sprintf("Skip auto-starting gateway: %s", reason))
-			gateway.mu.Unlock()
-			return
-		}
-		pid := pidData.PID
-		_, err = h.startGatewayLocked("starting", pid)
-		if err != nil {
-			logger.ErrorC("gateway", fmt.Sprintf("Failed to attach to running gateway (PID: %d): %v", pid, err))
-		} else {
-			gateway.pidData = pidData
-			refreshPicoTokensLocked(h.configPath)
-			logger.InfoC("gateway", fmt.Sprintf("Attached to running gateway via PID file (PID: %d)", pid))
-		}
-		gateway.mu.Unlock()
+	gateway.lifecycleMu.Lock()
+	defer gateway.lifecycleMu.Unlock()
+
+	pidData, err := h.readGatewayPID(context.Background())
+	if err != nil {
+		logger.WarnC("gateway", fmt.Sprintf("Skip auto-starting gateway: %v", err))
 		return
 	}
 
 	gateway.mu.Lock()
 	defer gateway.mu.Unlock()
 
-	if gateway.cmd != nil && gateway.cmd.Process != nil {
-		gateway.cmd = nil
+	if gateway.owned && isCmdProcessAliveLocked(gateway.cmd) {
+		return
 	}
-
 	ready, reason, err := h.gatewayStartReady()
 	if err != nil {
 		logger.ErrorC("gateway", fmt.Sprintf("Skip auto-starting gateway: %v", err))
@@ -361,12 +198,14 @@ func (h *Handler) TryAutoStartGateway() {
 		return
 	}
 
-	pid, err := h.startGatewayLocked("starting", 0)
+	pid, err := h.startGatewayLocked("starting", pidData)
 	if err != nil {
 		logger.ErrorC("gateway", fmt.Sprintf("Failed to auto-start gateway: %v", err))
 		return
 	}
-	logger.InfoC("gateway", fmt.Sprintf("Gateway auto-started (PID: %d)", pid))
+	if pidData == nil {
+		logger.InfoC("gateway", fmt.Sprintf("Gateway auto-started (PID: %d)", pid))
+	}
 }
 
 // gatewayStartReady validates whether current config can start the gateway.
@@ -850,24 +689,7 @@ func isCmdProcessAliveLocked(cmd *exec.Cmd) bool {
 		return false
 	}
 
-	// Wait() sets ProcessState when the process exits; use it when available.
-	if cmd.ProcessState != nil && cmd.ProcessState.Exited() {
-		return false
-	}
-
-	// Windows does not support Signal(0) probing. If we still own cmd and it
-	// has not reported exit, treat it as alive.
-	if runtime.GOOS == "windows" {
-		return true
-	}
-
-	err := cmd.Process.Signal(syscall.Signal(0))
-	if err == nil {
-		return true
-	}
-	var errno syscall.Errno
-	// EPERM means the process exists but cannot be signaled by this user.
-	return errors.As(err, &errno) && errno == syscall.EPERM
+	return isGatewayProcessAlive(cmd.Process)
 }
 
 func setGatewayRuntimeStatusLocked(status string) {
@@ -883,11 +705,17 @@ func setGatewayRuntimeStatusLocked(status string) {
 // and updates the gateway state accordingly.
 // Assumes gateway.mu is held by the caller.
 func attachToGatewayProcessLocked(pid int, cfg *config.Config) error {
+	if gateway.cmd != nil && gateway.cmd.Process != nil && gateway.cmd.Process.Pid == pid {
+		return nil
+	}
 	process, err := os.FindProcess(pid)
 	if err != nil {
 		return fmt.Errorf("failed to find process for PID %d: %w", pid, err)
 	}
 
+	if gateway.cmd != nil && gateway.cmd.Process != nil && !gateway.owned {
+		_ = gateway.cmd.Process.Release()
+	}
 	gateway.cmd = &exec.Cmd{Process: process}
 	gateway.exited = nil
 	gateway.owned = false // We didn't start this process
@@ -915,6 +743,9 @@ func gatewayStatusWithoutHealthLocked() string {
 		// For attached processes there is no waiter goroutine; degrade stale
 		// running state once the tracked process exits.
 		if !isCmdProcessAliveLocked(gateway.cmd) {
+			if !gateway.owned && gateway.cmd != nil && gateway.cmd.Process != nil {
+				_ = gateway.cmd.Process.Release()
+			}
 			gateway.cmd = nil
 			gateway.owned = false
 			gateway.bootDefaultModel = ""
@@ -948,6 +779,10 @@ func waitForGatewayProcessExit(cmd *exec.Cmd, timeout time.Duration) bool {
 
 // Shutdown releases launcher state and waits for its own gateway to exit.
 func (h *Handler) Shutdown() error {
+	gateway.lifecycleMu.Lock()
+	defer gateway.lifecycleMu.Unlock()
+	defer h.gatewayTransport.CloseIdleConnections()
+
 	gateway.mu.Lock()
 	cmd, owned, exited := gateway.cmd, gateway.owned, gateway.exited
 	var err error
@@ -1001,12 +836,6 @@ func stopGatewayLocked() (int, error) {
 	}
 
 	pid := gateway.cmd.Process.Pid
-	if !gateway.owned {
-		if isGateway, inspected := gatewayProcessMatcher(pid); inspected && !isGateway {
-			return pid, fmt.Errorf("refuse to stop non-gateway process (PID %d)", pid)
-		}
-	}
-
 	// Send SIGTERM for graceful shutdown (SIGKILL on Windows)
 	var sigErr error
 	if runtime.GOOS == "windows" {
@@ -1029,7 +858,7 @@ func stopGatewayLocked() (int, error) {
 	return pid, nil
 }
 
-func stopGatewayProcessForRestart(cmd *exec.Cmd) error {
+func stopGatewayProcess(cmd *exec.Cmd, owned bool) error {
 	if cmd == nil || cmd.Process == nil || !isCmdProcessAliveLocked(cmd) {
 		return nil
 	}
@@ -1048,7 +877,12 @@ func stopGatewayProcessForRestart(cmd *exec.Cmd) error {
 		return nil
 	}
 
-	killErr := gatewayKillProcessGroup(cmd)
+	var killErr error
+	if owned {
+		killErr = gatewayKillProcessGroup(cmd)
+	} else {
+		killErr = cmd.Process.Kill()
+	}
 	if killErr != nil && isCmdProcessAliveLocked(cmd) {
 		return fmt.Errorf("failed to force-stop existing gateway: %w", killErr)
 	}
@@ -1056,10 +890,10 @@ func stopGatewayProcessForRestart(cmd *exec.Cmd) error {
 		return nil
 	}
 
-	return fmt.Errorf("existing gateway did not exit before restart")
+	return fmt.Errorf("existing gateway did not exit")
 }
 
-func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int, error) {
+func (h *Handler) startGatewayLocked(initialStatus string, existing *ppid.PidFileData) (int, error) {
 	cfg, err := config.LoadConfig(h.configPath)
 	if err != nil {
 		return 0, fmt.Errorf("failed to load config: %w", err)
@@ -1069,15 +903,15 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 	var cmd *exec.Cmd
 	var pid int
 
-	if existingPid > 0 {
-		// Attach to existing process
-		pid = existingPid
-		gateway.cmd = nil // Clear first to ensure clean state
+	if existing != nil {
+		pid = existing.PID
 		if err = attachToGatewayProcessLocked(pid, cfg); err != nil {
 			logger.ErrorC("gateway", fmt.Sprintf("Failed to attach to existing gateway (PID %d): %v", pid, err))
 			return 0, err
 		}
 
+		gateway.pidData = existing
+		refreshPicoTokensLocked(h.configPath)
 		return pid, nil
 	}
 
@@ -1088,16 +922,12 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 
 	cmd = gatewayExecCommand(execPath, h.gatewayCommandArgs()...)
 	applyLauncherProcAttrs(cmd)
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), config.EnvHome+"="+h.gatewayHome)
 	// Forward the launcher's config path via the environment variable that
 	// GetConfigPath() already reads, so the gateway sub-process uses the same
 	// config file without requiring a --config flag on the gateway subcommand.
 	if h.configPath != "" {
 		cmd.Env = append(cmd.Env, config.EnvConfig+"="+h.configPath)
-	}
-	gatewayHostOverride := h.gatewayHostOverride()
-	if gatewayHostOverride != "" {
-		cmd.Env = append(cmd.Env, config.EnvGatewayHost+"="+gatewayHostOverride)
 	}
 
 	stdoutPipe, err := cmd.StdoutPipe()
@@ -1138,6 +968,7 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 	gateway.cmd = cmd
 	gateway.exited = exited
 	gateway.owned = true // We started this process
+	gateway.pidData = nil
 	gateway.bootDefaultModel = defaultModelName
 	gateway.bootConfigSignature = computeConfigSignature(cfg)
 	setGatewayRuntimeStatusLocked(initialStatus)
@@ -1160,6 +991,8 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 		gateway.mu.Lock()
 		if gateway.cmd == cmd {
 			gateway.cmd = nil
+			gateway.owned = false
+			gateway.pidData = nil
 			gateway.bootDefaultModel = ""
 			gateway.bootConfigSignature = ""
 			if gateway.runtimeStatus != "restarting" {
@@ -1169,58 +1002,30 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 		gateway.mu.Unlock()
 	}()
 
-	// Start a goroutine to probe pidFile and health, update runtime state once ready.
+	// Mark the child ready once its published PID matches this home's IPC server.
 	go func() {
-		healthConfirmed := false
-		for i := 0; i < 30; i++ { // try for up to 15 seconds
-			time.Sleep(500 * time.Millisecond)
+		timer := time.NewTicker(500 * time.Millisecond)
+		defer timer.Stop()
+		for i := 0; i < 30; i++ {
+			select {
+			case <-exited:
+				return
+			case <-timer.C:
+			}
+			pd, err := h.readGatewayPID(context.Background())
+			if err != nil || pd == nil || pd.PID != pid {
+				continue
+			}
+
 			gateway.mu.Lock()
-			stillOurs := gateway.cmd == cmd
+			if gateway.cmd == cmd {
+				gateway.pidData = pd
+				refreshPicoTokensLocked(h.configPath)
+				setGatewayRuntimeStatusLocked("running")
+				logger.InfoC("gateway", fmt.Sprintf("Gateway IPC ready (PID: %d)", pd.PID))
+			}
 			gateway.mu.Unlock()
-			if !stillOurs {
-				return
-			}
-
-			// Poll for pidFile first — once available we have port/host/token.
-			if pd := ppid.ReadPidFileWithCheck(globalConfigDir()); pd != nil && pd.PID == pid {
-				gateway.mu.Lock()
-				if gateway.cmd == cmd {
-					gateway.pidData = pd
-					var picoCfg config.PicoSettings
-					if bc := cfg.Channels.GetByType(config.ChannelPico); bc != nil {
-						decoded, err := bc.GetDecoded()
-						if err == nil && decoded != nil {
-							if p, ok := decoded.(*config.PicoSettings); ok {
-								picoCfg = *p
-							}
-						}
-					}
-					gateway.picoToken = picoCfg.Token.String()
-					setGatewayRuntimeStatusLocked("running")
-				}
-				gateway.mu.Unlock()
-				logger.InfoC("gateway", fmt.Sprintf("Gateway pidFile detected (PID: %d, port: %d)", pd.PID, pd.Port))
-				return
-			}
-
-			// Fallback: probe health endpoint to confirm liveness.
-			cfg, err := config.LoadConfig(h.configPath)
-			if err != nil {
-				continue
-			}
-			_, statusCode, err := h.getGatewayHealth(cfg, 1*time.Second)
-			if err == nil && statusCode == http.StatusOK {
-				gateway.mu.Lock()
-				if gateway.cmd == cmd {
-					setGatewayRuntimeStatusLocked("running")
-				}
-				gateway.mu.Unlock()
-				if !healthConfirmed {
-					healthConfirmed = true
-					logger.InfoC("gateway", "Gateway health endpoint reachable; waiting for pid file")
-				}
-				continue
-			}
+			return
 		}
 	}()
 
@@ -1231,55 +1036,25 @@ func (h *Handler) startGatewayLocked(initialStatus string, existingPid int) (int
 //
 //	POST /api/gateway/start
 func (h *Handler) handleGatewayStart(w http.ResponseWriter, r *http.Request) {
-	// Check PID file first to detect an already-running gateway.
-	pidData := h.sanitizeGatewayPidData(ppid.ReadPidFileWithCheck(globalConfigDir()), nil)
-	if pidData != nil {
-		pid := pidData.PID
-		gateway.mu.Lock()
-		ready, reason, err := h.gatewayStartReady()
-		if err != nil {
-			gateway.mu.Unlock()
-			http.Error(
-				w,
-				fmt.Sprintf("Failed to validate gateway start conditions: %v", err),
-				http.StatusInternalServerError,
-			)
-			return
-		}
-		if !ready {
-			gateway.mu.Unlock()
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(map[string]any{
-				"status":  "precondition_failed",
-				"message": reason,
-			})
-			return
-		}
-		_, err = h.startGatewayLocked("starting", pid)
-		if err != nil {
-			gateway.mu.Unlock()
-			logger.ErrorC("gateway", fmt.Sprintf("Failed to attach to running gateway (PID: %d): %v", pid, err))
-			http.Error(w, fmt.Sprintf("Failed to attach to gateway: %v", err), http.StatusInternalServerError)
-			return
-		}
-		gateway.pidData = pidData
-		gateway.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]any{
-			"status": "ok",
-			"pid":    pid,
-		})
+	gateway.lifecycleMu.Lock()
+	defer gateway.lifecycleMu.Unlock()
+
+	pidData, err := h.readGatewayPID(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 
 	gateway.mu.Lock()
 	defer gateway.mu.Unlock()
 
-	if gateway.cmd != nil && gateway.cmd.Process != nil {
-		gateway.cmd = nil
-		setGatewayRuntimeStatusLocked("stopped")
+	if gateway.owned && isCmdProcessAliveLocked(gateway.cmd) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": "ok",
+			"pid":    gateway.cmd.Process.Pid,
+		})
+		return
 	}
 
 	ready, reason, err := h.gatewayStartReady()
@@ -1301,7 +1076,7 @@ func (h *Handler) handleGatewayStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pid, err := h.startGatewayLocked("starting", 0)
+	pid, err := h.startGatewayLocked("starting", pidData)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to start gateway: %v", err), http.StatusInternalServerError)
 		return
@@ -1314,40 +1089,92 @@ func (h *Handler) handleGatewayStart(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleGatewayStop stops the running gateway subprocess gracefully.
-// Note: Unlike StopGateway (which only stops self-started processes), this API endpoint
-// stops any gateway process, including attached ones. This is intentional for user control.
+// gatewayToStopLocked selects the owned child or the process whose PID was
+// verified through IPC. When opening an external process handle, check the
+// endpoint again so a recycled PID cannot select a different process.
+func (h *Handler) gatewayToStopLocked(ctx context.Context) (*exec.Cmd, bool, error) {
+	if gateway.owned {
+		return gateway.cmd, true, nil
+	}
+
+	pidData, err := h.readGatewayPID(ctx)
+	if err != nil || pidData == nil {
+		return nil, false, err
+	}
+	if err := attachToGatewayProcessLocked(pidData.PID, nil); err != nil {
+		return nil, false, err
+	}
+	if !gatewayProcessIdentity(ctx, pidData.PID) {
+		return nil, false, fmt.Errorf("refuse to signal unverified gateway process (PID %d)", pidData.PID)
+	}
+
+	current, err := h.readGatewayPID(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if current == nil || current.PID != pidData.PID || current.Token == "" || current.Token != pidData.Token {
+		return nil, false, errors.New("gateway IPC identity changed before stop")
+	}
+	if _, err := h.fetchGatewayReloadStatus(ctx, current.Token); err != nil {
+		return nil, false, fmt.Errorf("gateway PID %d did not accept its published IPC credentials", current.PID)
+	}
+	return gateway.cmd, false, nil
+}
+
+// handleGatewayStop stops an owned or verified attached gateway process.
 //
 //	POST /api/gateway/stop
 func (h *Handler) handleGatewayStop(w http.ResponseWriter, r *http.Request) {
-	gateway.mu.Lock()
-	defer gateway.mu.Unlock()
+	gateway.lifecycleMu.Lock()
+	defer gateway.lifecycleMu.Unlock()
 
-	if gateway.cmd == nil || gateway.cmd.Process == nil {
+	gateway.mu.Lock()
+	cmd, owned, err := h.gatewayToStopLocked(r.Context())
+	gateway.mu.Unlock()
+
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to stop gateway: %v", err), http.StatusConflict)
+		return
+	}
+	if cmd == nil || cmd.Process == nil {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"status": "not_running",
-		})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "not_running"})
 		return
 	}
 
-	pid, err := stopGatewayLocked()
-	if err != nil {
+	pid := cmd.Process.Pid
+	if err := stopGatewayProcess(cmd, owned); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to stop gateway (PID %d): %v", pid, err), http.StatusInternalServerError)
 		return
 	}
+	h.gatewayTransport.CloseIdleConnections()
+	gateway.mu.Lock()
+	if gateway.cmd == cmd {
+		if !owned {
+			_ = cmd.Process.Release()
+		}
+		gateway.cmd = nil
+	}
+	gateway.owned = false
+	gateway.bootDefaultModel = ""
+	gateway.bootConfigSignature = ""
+	gateway.pidData = nil
+	setGatewayRuntimeStatusLocked("stopped")
+	gateway.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
+	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status": "ok",
 		"pid":    pid,
 	})
 }
 
-// RestartGateway restarts the gateway process. This is a non-blocking operation
-// that stops the current gateway (if running) and starts a new one.
+// RestartGateway waits for the current gateway to stop before starting a replacement.
 // Returns the PID of the new gateway process or an error.
 func (h *Handler) RestartGateway() (int, error) {
+	gateway.lifecycleMu.Lock()
+	defer gateway.lifecycleMu.Unlock()
+
 	ready, reason, err := h.gatewayStartReady()
 	if err != nil {
 		return 0, fmt.Errorf("failed to validate gateway start conditions: %w", err)
@@ -1357,24 +1184,15 @@ func (h *Handler) RestartGateway() (int, error) {
 	}
 
 	gateway.mu.Lock()
-	previousCmd := gateway.cmd
-	previousOwned := gateway.owned
+	previousCmd, previousOwned, err := h.gatewayToStopLocked(context.Background())
+	if err != nil {
+		gateway.mu.Unlock()
+		return 0, err
+	}
 	setGatewayRuntimeStatusLocked("restarting")
 	gateway.mu.Unlock()
 
-	if previousCmd != nil && previousCmd.Process != nil && !previousOwned {
-		if isGateway, inspected := gatewayProcessMatcher(previousCmd.Process.Pid); inspected && !isGateway {
-			logger.Warnf("refuse restarting non-gateway process (PID: %d)", previousCmd.Process.Pid)
-			gateway.mu.Lock()
-			if gateway.cmd == previousCmd {
-				setGatewayRuntimeStatusLocked("running")
-			}
-			gateway.mu.Unlock()
-			return 0, fmt.Errorf("refuse to restart non-gateway process (PID %d)", previousCmd.Process.Pid)
-		}
-	}
-
-	if err = stopGatewayProcessForRestart(previousCmd); err != nil {
+	if err = stopGatewayProcess(previousCmd, previousOwned); err != nil {
 		gateway.mu.Lock()
 		if gateway.cmd == previousCmd {
 			if isCmdProcessAliveLocked(previousCmd) {
@@ -1389,17 +1207,21 @@ func (h *Handler) RestartGateway() (int, error) {
 		return 0, fmt.Errorf("failed to stop gateway: %w", err)
 	}
 
+	h.gatewayTransport.CloseIdleConnections()
 	gateway.mu.Lock()
-	if gateway.cmd == previousCmd {
-		gateway.cmd = nil
-		gateway.bootDefaultModel = ""
+	if gateway.cmd != nil && gateway.cmd.Process != nil && !gateway.owned {
+		_ = gateway.cmd.Process.Release()
 	}
-	pid, err := h.startGatewayLocked("restarting", 0)
+	gateway.cmd = nil
+	gateway.owned = false
+	gateway.bootDefaultModel = ""
+	gateway.bootConfigSignature = ""
+	gateway.pidData = nil
+	pid, err := h.startGatewayLocked("restarting", nil)
 	if err != nil {
-		gateway.cmd = nil
-		gateway.bootDefaultModel = ""
 		setGatewayRuntimeStatusLocked("error")
 	}
+
 	gateway.mu.Unlock()
 	if err != nil {
 		return 0, fmt.Errorf("failed to start gateway: %w", err)
@@ -1468,12 +1290,12 @@ func (h *Handler) handleGatewayClearLogs(w http.ResponseWriter, r *http.Request)
 //
 //	GET /api/gateway/status
 func (h *Handler) handleGatewayStatus(w http.ResponseWriter, r *http.Request) {
-	data := h.gatewayStatusData()
+	data := h.gatewayStatusData(r.Context())
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(data)
 }
 
-func (h *Handler) gatewayStatusData() map[string]any {
+func (h *Handler) gatewayStatusData(ctx context.Context) map[string]any {
 	data := map[string]any{}
 	var configDefaultModel string
 	cfg, cfgErr := config.LoadConfig(h.configPath)
@@ -1484,55 +1306,58 @@ func (h *Handler) gatewayStatusData() map[string]any {
 		}
 	}
 
-	// Primary detection: read PID file and check if process is alive.
-	pidData := h.sanitizeGatewayPidData(ppid.ReadPidFileWithCheck(globalConfigDir()), cfg)
-	if pidData != nil {
-		gateway.mu.Lock()
+	// A lifecycle operation may be replacing the process. Only attach while
+	// its identity stays stable with respect to launcher lifecycle operations.
+	var pidData *ppid.PidFileData
+	var pidErr error
+	lifecycleIdle := gateway.lifecycleMu.TryLock()
+	if lifecycleIdle {
+		pidData, pidErr = h.readGatewayPID(ctx)
+	}
+	gateway.mu.Lock()
+	if pidData != nil && (!gateway.owned || (gateway.cmd != nil && gateway.cmd.Process != nil && gateway.cmd.Process.Pid == pidData.PID)) {
 		gateway.pidData = pidData
 		if pidData.Version != "" {
 			data["gateway_version"] = pidData.Version
 		}
-		setGatewayRuntimeStatusLocked("running")
-
-		// Attach if we don't already track this PID.
-		if gateway.cmd == nil || gateway.cmd.Process == nil || gateway.cmd.Process.Pid != pidData.PID {
+		if !gateway.owned {
 			_ = attachToGatewayProcessLocked(pidData.PID, cfg)
 		}
+		setGatewayRuntimeStatusLocked("running")
 
-		bootDefaultModel := gateway.bootDefaultModel
-		if bootDefaultModel != "" {
-			data["boot_default_model"] = bootDefaultModel
+		if gateway.bootDefaultModel != "" {
+			data["boot_default_model"] = gateway.bootDefaultModel
 		}
 		data["gateway_status"] = "running"
 		data["pid"] = pidData.PID
-		gateway.mu.Unlock()
-	} else {
-		// Intentionally skip health probe here; the startup goroutine
-		// (startGatewayLocked) already handles liveness detection via
-		// pidFile polling and health fallback.
-		gateway.mu.Lock()
+	} else if lifecycleIdle {
 		status := gatewayStatusWithoutHealthLocked()
 		data["gateway_status"] = status
-		// Keep last known pidData while gateway is still in a transient
-		// running state; otherwise websocket proxy may lose auth token
-		// during short pid-file races.
 		if status == "stopped" || status == "error" {
 			gateway.pidData = nil
 		}
-		gateway.mu.Unlock()
+	} else {
+		data["gateway_status"] = gateway.runtimeStatus
+	}
+	bootConfigSignature := gateway.bootConfigSignature
+	gateway.mu.Unlock()
+	if lifecycleIdle {
+		gateway.lifecycleMu.Unlock()
 	}
 
 	gatewayStatus, _ := data["gateway_status"].(string)
 	currentConfigSignature := computeConfigSignature(cfg)
-	gateway.mu.Lock()
-	bootConfigSignature := gateway.bootConfigSignature
-	gateway.mu.Unlock()
 	data["gateway_restart_required"] = gatewayRestartRequiredBySignature(
 		bootConfigSignature,
 		currentConfigSignature,
 		gatewayStatus,
 	)
 
+	if pidErr != nil {
+		data["gateway_start_allowed"] = false
+		data["gateway_start_reason"] = pidErr.Error()
+		return data
+	}
 	ready, reason, readyErr := h.gatewayStartReady()
 	if readyErr != nil {
 		data["gateway_start_allowed"] = false

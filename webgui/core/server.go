@@ -53,6 +53,7 @@ type Server struct {
 	NeedsSetup bool
 
 	handler   *api.Handler
+	ingress   *channelIngress
 	http      *http.Server
 	store     *dashboardauth.Store
 	ctx       context.Context
@@ -131,7 +132,7 @@ func start(opts Options) (*Server, error) {
 		logger.WarnC("web", fmt.Sprintf("Initialize app config: %v", err))
 	}
 
-	s, err := newServer(opts, configPath, launcherPath, cfg, listen, port, public, host, override)
+	s, err := newServer(opts, configPath, launcherPath, cfg, listen, port, public)
 	if err != nil {
 		for _, ln := range listen.Listeners {
 			_ = ln.Close()
@@ -142,7 +143,7 @@ func start(opts Options) (*Server, error) {
 	return s, nil
 }
 
-func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig.Config, listen netbind.OpenResult, port int, public bool, host string, override bool) (_ *Server, err error) {
+func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig.Config, listen netbind.OpenResult, port int, public bool) (_ *Server, err error) {
 	cookie, err := middleware.NewLauncherDashboardSessionCookie()
 	if err != nil {
 		return nil, fmt.Errorf("dashboard session cookie: %w", err)
@@ -195,9 +196,8 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 	h := api.NewHandler(configPath)
 	h.SetDebug(opts.Debug)
 	h.SetSelfUpdater(opts.UpdateSelf)
-	h.SetServerOptions(port, public, opts.Public != nil, cfg.AllowedCIDRs)
+	h.SetServerOptions(port, public, cfg.AllowedCIDRs)
 	h.SetServerAccessOptions(cfg.AllowLocalhostBypass, cfg.TrustedProxyCIDRs)
-	h.SetServerBindHost(host, override)
 	h.RegisterRoutes(mux)
 	if opts.DesktopTransfers != nil {
 		mux.Handle("/api/desktop/transfers/{id}", opts.DesktopTransfers)
@@ -205,11 +205,12 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 	if opts.Frontend != nil {
 		registerEmbedRoutes(mux, opts.Frontend)
 	}
-	allowed, err := middleware.IPAllowlist(middleware.IPAllowlistConfig{
+	ipPolicy := middleware.IPAllowlistConfig{
 		AllowedCIDRs:         cfg.AllowedCIDRs,
 		AllowLocalhostBypass: cfg.AllowLocalhostBypass,
 		TrustedProxyCIDRs:    cfg.TrustedProxyCIDRs,
-	}, mux)
+	}
+	allowed, err := middleware.IPAllowlist(ipPolicy, mux)
 	if err != nil {
 		return nil, fmt.Errorf("launcher address policy: %w", err)
 	}
@@ -217,8 +218,14 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 		ExpectedCookie: cookie,
 		LocalAutoLogin: grant,
 	}, allowed)
+	ingress := newChannelIngress(utils.GetPicoclawHome(), configPath)
+	webhook, err := middleware.IPAllowlist(ipPolicy, http.HandlerFunc(ingress.serveLine))
+	if err != nil {
+		return nil, fmt.Errorf("LINE webhook address policy: %w", err)
+	}
+	dashboard := middleware.CSRF(middleware.JSONContentType(auth))
 	handler := middleware.Recoverer(middleware.Logger(middleware.SecurityHeaders(
-		middleware.ReferrerPolicyNoReferrer(middleware.CSRF(middleware.JSONContentType(auth))),
+		middleware.ReferrerPolicyNoReferrer(ingress.dashboard(dashboard, webhook)),
 	)))
 	if _, err := h.EnsurePicoChannel(); err != nil {
 		logger.WarnC("web", fmt.Sprintf("Configure Pico channel: %v", err))
@@ -230,6 +237,7 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 		LaunchURL:  addr + launcherBrowserLaunchSuffix(setup, grant),
 		NeedsSetup: setup,
 		handler:    h,
+		ingress:    ingress,
 		store:      store,
 		ctx:        ctx,
 		stop:       cancel,
@@ -244,6 +252,10 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 
 func (s *Server) serve(listeners []net.Listener) {
 	var workers sync.WaitGroup
+	stamp := readIngressConfigStamp(s.ingress.config)
+	plan := s.ingress.readPlan()
+	s.ingress.applyLine(s.ctx, plan.line)
+	workers.Go(func() { s.ingress.run(s.ctx, plan, stamp) })
 	for _, ln := range listeners {
 		workers.Go(func() {
 			if err := s.http.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

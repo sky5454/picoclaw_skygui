@@ -4,10 +4,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
+	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sipeed/picoclaw/pkg/config"
@@ -15,13 +15,15 @@ import (
 )
 
 func TestCronProxyForwardsToGateway(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Setenv("PICOCLAW_HOME", tmpDir)
-	t.Setenv("HOME", tmpDir)
+	resetGatewayTestState(t)
+	tmpDir := globalConfigDir()
 
+	var mu sync.Mutex
 	var seen []string
 	var patchBody string
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	serveTestGatewayIPC(t, os.Getpid(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
 		seen = append(seen, r.Method+" "+r.URL.Path)
 		if r.Header.Get("Authorization") != "Bearer cron-token" {
 			writeCronProxyError(w, http.StatusUnauthorized, "unauthorized")
@@ -48,51 +50,16 @@ func TestCronProxyForwardsToGateway(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
-	defer upstream.Close()
-
-	parsed, err := url.Parse(upstream.URL)
-	if err != nil {
-		t.Fatalf("url.Parse() error = %v", err)
-	}
-	port, err := strconv.Atoi(parsed.Port())
-	if err != nil {
-		t.Fatalf("Atoi(port) error = %v", err)
-	}
 
 	configPath := filepath.Join(tmpDir, "config.json")
 	cfg := config.DefaultConfig()
-	cfg.Gateway.Host = parsed.Hostname()
-	cfg.Gateway.Port = port
 	if err := config.SaveConfig(configPath, cfg); err != nil {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	cmd := startGatewayLikeProcess(t)
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
+	writeTestPidFile(t, ppid.PidFileData{
+		PID: os.Getpid(), Token: "cron-token", Transport: gatewayTransportIPC,
 	})
-
-	origPidData := gateway.pidData
-	origPicoToken := gateway.picoToken
-	origCmd := gateway.cmd
-	origStatus := gateway.runtimeStatus
-	t.Cleanup(func() {
-		gateway.mu.Lock()
-		gateway.pidData = origPidData
-		gateway.picoToken = origPicoToken
-		gateway.cmd = origCmd
-		gateway.runtimeStatus = origStatus
-		gateway.mu.Unlock()
-	})
-
-	gateway.mu.Lock()
-	gateway.pidData = &ppid.PidFileData{PID: cmd.Process.Pid, Token: "cron-token"}
-	gateway.cmd = cmd
-	setGatewayRuntimeStatusLocked("running")
-	gateway.mu.Unlock()
 
 	h := NewHandler(configPath)
 	mux := http.NewServeMux()
@@ -130,6 +97,8 @@ func TestCronProxyForwardsToGateway(t *testing.T) {
 		}
 	}
 
+	mu.Lock()
+	defer mu.Unlock()
 	wantSeen := []string{
 		"GET /internal/cron/jobs",
 		"POST /internal/cron/jobs/job-1/run",
@@ -150,26 +119,8 @@ func TestCronProxyForwardsToGateway(t *testing.T) {
 }
 
 func TestCronProxyReturnsUnavailableWithoutGateway(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Setenv("PICOCLAW_HOME", tmpDir)
-	t.Setenv("HOME", tmpDir)
-
-	origPidData := gateway.pidData
-	origCmd := gateway.cmd
-	origStatus := gateway.runtimeStatus
-	t.Cleanup(func() {
-		gateway.mu.Lock()
-		gateway.pidData = origPidData
-		gateway.cmd = origCmd
-		gateway.runtimeStatus = origStatus
-		gateway.mu.Unlock()
-	})
-
-	gateway.mu.Lock()
-	gateway.pidData = nil
-	gateway.cmd = nil
-	gateway.runtimeStatus = "stopped"
-	gateway.mu.Unlock()
+	resetGatewayTestState(t)
+	tmpDir := globalConfigDir()
 
 	h := NewHandler(filepath.Join(tmpDir, "config.json"))
 	mux := http.NewServeMux()

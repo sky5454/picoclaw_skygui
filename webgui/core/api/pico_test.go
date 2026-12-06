@@ -1,18 +1,20 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/gatewayipc"
 	ppid "github.com/sipeed/picoclaw/pkg/pid"
 )
 
@@ -445,260 +447,85 @@ func TestHandleRegenPicoToken_RefreshesGatewayTokenCache(t *testing.T) {
 	}
 }
 
-func TestHandleWebSocketProxyReloadsGatewayTargetFromConfig(t *testing.T) {
-	origMatcher := gatewayProcessMatcher
-	gatewayProcessMatcher = func(int) (bool, bool) { return true, true }
-	t.Cleanup(func() { gatewayProcessMatcher = origMatcher })
-
-	home := t.TempDir()
-	t.Setenv("PICOCLAW_HOME", home)
-
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	h := NewHandler(configPath)
-	handler := h.handleWebSocketProxy()
-
-	server1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/pico/ws" {
-			t.Fatalf("server1 path = %q, want %q", r.URL.Path, "/pico/ws")
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "server1")
-	}))
-	defer server1.Close()
-
-	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/pico/ws" {
-			t.Fatalf("server2 path = %q, want %q", r.URL.Path, "/pico/ws")
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "server2")
-	}))
-	defer server2.Close()
-
+func setupTestPicoIPC(t *testing.T, handler http.Handler) *Handler {
+	t.Helper()
+	resetGatewayTestState(t)
 	cfg := config.DefaultConfig()
-	cfg.Gateway.Host = "127.0.0.1"
-	cfg.Gateway.Port = mustGatewayTestPort(t, server1.URL)
-	if err := config.SaveConfig(configPath, cfg); err != nil {
-		t.Fatalf("SaveConfig() error = %v", err)
-	}
-	cmd := startGatewayLikeProcess(t)
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-	})
-	writeTestPidFile(t, ppid.PidFileData{
-		PID:   cmd.Process.Pid,
-		Token: "test-token",
-		Host:  cfg.Gateway.Host,
-		Port:  cfg.Gateway.Port,
-	})
-	origPidData := gateway.pidData
-	origPicoToken := gateway.picoToken
-	t.Cleanup(func() {
-		ppid.RemovePidFile(globalConfigDir())
-		gateway.pidData = origPidData
-		gateway.picoToken = origPicoToken
-	})
-
-	gateway.pidData = &ppid.PidFileData{}
-	gateway.picoToken = "pico"
-	req1 := newPicoProxyRequest(http.MethodGet, "/pico/ws")
-	rec1 := httptest.NewRecorder()
-	handler(rec1, req1)
-
-	if rec1.Code != http.StatusOK {
-		t.Fatalf("first status = %d, want %d", rec1.Code, http.StatusOK)
-	}
-	if body := rec1.Body.String(); body != "server1" {
-		t.Fatalf("first body = %q, want %q", body, "server1")
-	}
-
-	cfg.Gateway.Port = mustGatewayTestPort(t, server2.URL)
-	if err := config.SaveConfig(configPath, cfg); err != nil {
-		t.Fatalf("SaveConfig() error = %v", err)
-	}
-
-	req2 := newPicoProxyRequest(http.MethodGet, "/pico/ws")
-	rec2 := httptest.NewRecorder()
-	handler(rec2, req2)
-
-	if rec2.Code != http.StatusOK {
-		t.Fatalf("second status = %d, want %d", rec2.Code, http.StatusOK)
-	}
-	if body := rec2.Body.String(); body != "server2" {
-		t.Fatalf("second body = %q, want %q", body, "server2")
-	}
-}
-
-func TestHandleWebSocketProxyLoadsCachedPicoTokenWhenMissing(t *testing.T) {
-	origMatcher := gatewayProcessMatcher
-	gatewayProcessMatcher = func(int) (bool, bool) { return true, true }
-	t.Cleanup(func() { gatewayProcessMatcher = origMatcher })
-
-	home := t.TempDir()
-	t.Setenv("PICOCLAW_HOME", home)
-
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	h := NewHandler(configPath)
-	handler := h.handleWebSocketProxy()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/pico/ws" {
-			t.Fatalf("path = %q, want %q", r.URL.Path, "/pico/ws")
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "proxied")
-	}))
-	defer server.Close()
-
-	cfg := config.DefaultConfig()
-	cfg.Gateway.Host = "127.0.0.1"
-	cfg.Gateway.Port = mustGatewayTestPort(t, server.URL)
-	bc := cfg.Channels["pico"]
-	decoded, err := bc.GetDecoded()
+	cfg.Gateway.Host = "192.0.2.1"
+	cfg.Gateway.Port = 32123
+	cfg.Channels["pico"].Enabled = true
+	decoded, err := cfg.Channels["pico"].GetDecoded()
 	if err != nil {
-		t.Fatalf("GetDecoded() error = %v", err)
-	}
-	picoCfg := decoded.(*config.PicoSettings)
-	bc.Enabled = true
-	picoCfg.SetToken("cached-token")
-	if err := config.SaveConfig(configPath, cfg); err != nil {
-		t.Fatalf("SaveConfig() error = %v", err)
-	}
-	cmd := startGatewayLikeProcess(t)
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-	})
-	writeTestPidFile(t, ppid.PidFileData{
-		PID:   cmd.Process.Pid,
-		Token: "test-token",
-		Host:  cfg.Gateway.Host,
-		Port:  cfg.Gateway.Port,
-	})
-	t.Cleanup(func() {
-		ppid.RemovePidFile(globalConfigDir())
-	})
-
-	origPidData := gateway.pidData
-	origPicoToken := gateway.picoToken
-	t.Cleanup(func() {
-		gateway.pidData = origPidData
-		gateway.picoToken = origPicoToken
-	})
-
-	gateway.pidData = &ppid.PidFileData{}
-	gateway.picoToken = ""
-
-	req := newPicoProxyRequest(http.MethodGet, "/pico/ws?session_id=test-session")
-	rec := httptest.NewRecorder()
-	handler(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	if body := rec.Body.String(); body != "proxied" {
-		t.Fatalf("body = %q, want %q", body, "proxied")
-	}
-	if gateway.picoToken != "cached-token" {
-		t.Fatalf("gateway.picoToken = %q, want %q", gateway.picoToken, "cached-token")
-	}
-}
-
-func TestHandleWebSocketProxyLoadsPidDataOnDemand(t *testing.T) {
-	origMatcher := gatewayProcessMatcher
-	gatewayProcessMatcher = func(int) (bool, bool) { return true, true }
-	t.Cleanup(func() { gatewayProcessMatcher = origMatcher })
-
-	home := t.TempDir()
-	t.Setenv("PICOCLAW_HOME", home)
-
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	h := NewHandler(configPath)
-	handler := h.handleWebSocketProxy()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/pico/ws" {
-			t.Fatalf("path = %q, want %q", r.URL.Path, "/pico/ws")
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, r.Header.Get(protocolKey))
-	}))
-	defer server.Close()
-
-	cfg := config.DefaultConfig()
-	cfg.Gateway.Host = "127.0.0.1"
-	cfg.Gateway.Port = mustGatewayTestPort(t, server.URL)
-	bc := cfg.Channels["pico"]
-	bc.Enabled = true
-	decoded, err := bc.GetDecoded()
-	if err != nil {
-		t.Fatalf("GetDecoded() error = %v", err)
+		t.Fatalf("GetDecoded: %v", err)
 	}
 	decoded.(*config.PicoSettings).SetToken("ui-token")
+	configPath := filepath.Join(globalConfigDir(), "config.json")
 	if err := config.SaveConfig(configPath, cfg); err != nil {
-		t.Fatalf("SaveConfig() error = %v", err)
+		t.Fatalf("SaveConfig: %v", err)
 	}
+	writeTestPidFile(t, ppid.PidFileData{
+		PID: os.Getpid(), Token: "test-token", Transport: gatewayTransportIPC,
+		Host: cfg.Gateway.Host, Port: cfg.Gateway.Port,
+	})
+	serveTestGatewayIPC(t, os.Getpid(), handler)
+	h := NewHandler(configPath)
+	t.Cleanup(h.gatewayTransport.CloseIdleConnections)
+	return h
+}
 
-	cmd := startGatewayLikeProcess(t)
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
+func TestHandleWebSocketProxyUpgradesOverIPC(t *testing.T) {
+	upgrader := websocket.Upgrader{
+		CheckOrigin:  func(*http.Request) bool { return true },
+		Subprotocols: []string{tokenPrefix + "ui-token"},
+	}
+	h := setupTestPicoIPC(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/pico/ws" || r.URL.Query().Get("session_id") != "test-session" {
+			t.Errorf("upstream request URI = %s", r.URL.RequestURI())
 		}
-		_ = cmd.Wait()
-	})
-	pidData := ppid.PidFileData{
-		PID:   cmd.Process.Pid,
-		Token: "test-token",
-		Host:  cfg.Gateway.Host,
-		Port:  cfg.Gateway.Port,
+		if r.Host != strings.TrimPrefix(gatewayipc.BaseURL, "http://") {
+			t.Errorf("upstream Host = %q", r.Host)
+		}
+		if r.Header.Get("Origin") != "http://tunnel.example" || r.Header.Get(protocolKey) != tokenPrefix+"ui-token" {
+			t.Errorf("unexpected origin or WebSocket subprotocol on upstream")
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Errorf("upstream WebSocket upgrade: %v", err)
+			return
+		}
+		defer conn.Close()
+		messageType, body, err := conn.ReadMessage()
+		if err == nil {
+			err = conn.WriteMessage(messageType, body)
+		}
+		if err != nil {
+			t.Errorf("upstream WebSocket echo: %v", err)
+		}
+	}))
+
+	frontend := httptest.NewServer(h.handleWebSocketProxy())
+	defer frontend.Close()
+	dialer := websocket.Dialer{Subprotocols: []string{"browser-protocol"}}
+	url := "ws" + strings.TrimPrefix(frontend.URL, "http") + "/pico/ws?session_id=test-session"
+	headers := http.Header{
+		"Origin":           {"http://tunnel.example"},
+		"Host":             {"fake-upstream.example"},
+		"X-Forwarded-Host": {"evil.example"},
 	}
-	writeTestPidFile(t, pidData)
-	t.Cleanup(func() {
-		ppid.RemovePidFile(globalConfigDir())
-	})
-
-	origPidData := gateway.pidData
-	origPicoToken := gateway.picoToken
-	origStatus := gateway.runtimeStatus
-	t.Cleanup(func() {
-		gateway.mu.Lock()
-		gateway.pidData = origPidData
-		gateway.picoToken = origPicoToken
-		gateway.runtimeStatus = origStatus
-		gateway.mu.Unlock()
-	})
-
-	gateway.mu.Lock()
-	gateway.pidData = nil
-	gateway.picoToken = ""
-	setGatewayRuntimeStatusLocked("stopped")
-	gateway.mu.Unlock()
-
-	req := newPicoProxyRequest(http.MethodGet, "/pico/ws?session_id=test-session")
-	rec := httptest.NewRecorder()
-	handler(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	conn, _, err := dialer.DialContext(t.Context(), url, headers)
+	if err != nil {
+		t.Fatalf("proxy WebSocket upgrade: %v", err)
 	}
-
-	expected := tokenPrefix + "ui-token"
-	if got := rec.Body.String(); got != expected {
-		t.Fatalf("forwarded protocol = %q, want %q", got, expected)
+	defer conn.Close()
+	if conn.Subprotocol() != "browser-protocol" {
+		t.Fatalf("browser received WebSocket subprotocol %q", conn.Subprotocol())
 	}
-
-	gateway.mu.Lock()
-	defer gateway.mu.Unlock()
-	if gateway.pidData == nil {
-		t.Fatal("gateway.pidData should be loaded from pid file")
+	if err := conn.WriteMessage(websocket.TextMessage, []byte("through IPC")); err != nil {
+		t.Fatalf("write WebSocket message: %v", err)
 	}
-	if gateway.runtimeStatus != "running" {
-		t.Fatalf("runtimeStatus = %q, want %q", gateway.runtimeStatus, "running")
+	_, body, err := conn.ReadMessage()
+	if err != nil || string(body) != "through IPC" {
+		t.Fatalf("WebSocket echo = %q, %v", body, err)
 	}
 }
 
@@ -750,224 +577,82 @@ func TestCreatePicoHTTPProxyInjectsGatewayAuth(t *testing.T) {
 	}
 }
 
-func TestHandlePicoMediaProxyUsesRawBearerToken(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("PICOCLAW_HOME", home)
-
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	h := NewHandler(configPath)
-	handler := h.handlePicoMediaProxy()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func TestHandlePicoMediaProxyUsesIPCAndBearerToken(t *testing.T) {
+	h := setupTestPicoIPC(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/pico/media/attachment-1" {
-			t.Fatalf("path = %q, want %q", r.URL.Path, "/pico/media/attachment-1")
+			t.Errorf("path = %q, want %q", r.URL.Path, "/pico/media/attachment-1")
 		}
 		if got := r.Header.Get("Authorization"); got != "Bearer ui-token" {
-			t.Fatalf("Authorization = %q, want %q", got, "Bearer ui-token")
+			t.Errorf("unexpected gateway Authorization header")
 		}
-		w.WriteHeader(http.StatusOK)
+		w.Header().Set("Content-Type", "application/octet-stream")
 		_, _ = io.WriteString(w, "proxied-media")
 	}))
-	defer server.Close()
-
-	cfg := config.DefaultConfig()
-	cfg.Gateway.Host = "127.0.0.1"
-	cfg.Gateway.Port = mustGatewayTestPort(t, server.URL)
-	bc := cfg.Channels["pico"]
-	bc.Enabled = true
-	decoded, err := bc.GetDecoded()
-	if err != nil {
-		t.Fatalf("GetDecoded() error = %v", err)
-	}
-	decoded.(*config.PicoSettings).SetToken("ui-token")
-	if err := config.SaveConfig(configPath, cfg); err != nil {
-		t.Fatalf("SaveConfig() error = %v", err)
-	}
-
-	cmd := startGatewayLikeProcess(t)
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-	})
-
-	origPidData := gateway.pidData
-	origPicoToken := gateway.picoToken
-	origCmd := gateway.cmd
-	t.Cleanup(func() {
-		gateway.mu.Lock()
-		gateway.pidData = origPidData
-		gateway.picoToken = origPicoToken
-		gateway.cmd = origCmd
-		gateway.mu.Unlock()
-	})
-
-	gateway.mu.Lock()
-	gateway.pidData = &ppid.PidFileData{PID: cmd.Process.Pid}
-	gateway.picoToken = "ui-token"
-	gateway.cmd = cmd
-	gateway.mu.Unlock()
-
+	handler := h.handlePicoMediaProxy()
 	req := newPicoProxyRequest(http.MethodGet, "/pico/media/attachment-1")
+	req.Header.Set("Authorization", "Bearer browser-token")
 	rec := httptest.NewRecorder()
 	handler(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	if rec.Code != http.StatusOK || rec.Body.String() != "proxied-media" {
+		t.Fatalf("media response = %d %q", rec.Code, rec.Body.String())
 	}
-	if body := rec.Body.String(); body != "proxied-media" {
-		t.Fatalf("body = %q, want %q", body, "proxied-media")
+	if got := rec.Header().Get("Content-Security-Policy"); got != "sandbox; default-src 'none'" {
+		t.Fatalf("Content-Security-Policy = %q", got)
 	}
 }
 
-func TestHandleWebSocketProxyRejectsStalePidDataAfterProcessExit(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
-	t.Setenv("PICOCLAW_HOME", filepath.Join(tmpDir, ".picoclaw"))
-
-	configPath := filepath.Join(tmpDir, "config.json")
-	h := NewHandler(configPath)
-	handler := h.handleWebSocketProxy()
-
-	cfg := config.DefaultConfig()
-	bc := cfg.Channels["pico"]
-	bc.Enabled = true
-	decoded, err := bc.GetDecoded()
+func TestPicoMediaCancellationReachesIPC(t *testing.T) {
+	canceled := make(chan struct{})
+	h := setupTestPicoIPC(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "first chunk")
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("flush media response: %v", err)
+			return
+		}
+		<-r.Context().Done()
+		close(canceled)
+	}))
+	frontend := httptest.NewServer(h.handlePicoMediaProxy())
+	defer frontend.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, frontend.URL+"/pico/media/file", nil)
 	if err != nil {
-		t.Fatalf("GetDecoded() error = %v", err)
+		t.Fatal(err)
 	}
-	decoded.(*config.PicoSettings).SetToken("ui-token")
-	if err := config.SaveConfig(configPath, cfg); err != nil {
-		t.Fatalf("SaveConfig() error = %v", err)
+	resp, err := frontend.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	cmd := startLongRunningProcess(t)
-	if cmd.Process != nil {
-		_ = cmd.Process.Kill()
+	defer resp.Body.Close()
+	chunk := make([]byte, len("first chunk"))
+	if _, err := io.ReadFull(resp.Body, chunk); err != nil || string(chunk) != "first chunk" {
+		t.Fatalf("first media chunk = %q, %v", chunk, err)
 	}
-	_ = cmd.Wait()
+	cancel()
+	select {
+	case <-canceled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("media cancellation did not reach the IPC gateway")
+	}
+}
 
-	origPidData := gateway.pidData
-	origPicoToken := gateway.picoToken
-	origCmd := gateway.cmd
-	origStatus := gateway.runtimeStatus
-	t.Cleanup(func() {
-		gateway.mu.Lock()
-		gateway.pidData = origPidData
-		gateway.picoToken = origPicoToken
-		gateway.cmd = origCmd
-		gateway.runtimeStatus = origStatus
-		gateway.mu.Unlock()
-	})
-
+func TestHandleWebSocketProxyRejectsStalePidDataWithoutIPC(t *testing.T) {
+	resetGatewayTestState(t)
+	h := NewHandler(filepath.Join(globalConfigDir(), "config.json"))
 	gateway.mu.Lock()
-	gateway.pidData = &ppid.PidFileData{PID: cmd.Process.Pid, Token: "stale-token"}
+	gateway.pidData = &ppid.PidFileData{PID: os.Getpid(), Token: "stale-token", Transport: gatewayTransportIPC}
 	gateway.picoToken = "ui-token"
-	gateway.cmd = cmd
-	setGatewayRuntimeStatusLocked("running")
 	gateway.mu.Unlock()
 
 	req := newPicoProxyRequest(http.MethodGet, "/pico/ws?session_id=test-session")
 	rec := httptest.NewRecorder()
-	handler(rec, req)
+	h.handleWebSocketProxy()(rec, req)
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
-	gateway.mu.Lock()
-	defer gateway.mu.Unlock()
-	if gateway.pidData != nil {
-		t.Fatal("gateway.pidData should be cleared after stale process exit is detected")
-	}
-}
-
-func TestHandleWebSocketProxy_AllowsArbitraryOrigin(t *testing.T) {
-	origMatcher := gatewayProcessMatcher
-	gatewayProcessMatcher = func(int) (bool, bool) { return true, true }
-	t.Cleanup(func() { gatewayProcessMatcher = origMatcher })
-
-	home := t.TempDir()
-	t.Setenv("PICOCLAW_HOME", home)
-
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	h := NewHandler(configPath)
-	handler := h.handleWebSocketProxy()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/pico/ws" {
-			t.Fatalf("path = %q, want %q", r.URL.Path, "/pico/ws")
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "proxied")
-	}))
-	defer server.Close()
-
-	cfg := config.DefaultConfig()
-	cfg.Gateway.Host = "127.0.0.1"
-	cfg.Gateway.Port = mustGatewayTestPort(t, server.URL)
-	bc := cfg.Channels["pico"]
-	bc.Enabled = true
-	decoded, err := bc.GetDecoded()
-	if err != nil {
-		t.Fatalf("GetDecoded() error = %v", err)
-	}
-	decoded.(*config.PicoSettings).SetToken("ui-token")
-	if err := config.SaveConfig(configPath, cfg); err != nil {
-		t.Fatalf("SaveConfig() error = %v", err)
-	}
-
-	cmd := startGatewayLikeProcess(t)
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-	})
-	writeTestPidFile(t, ppid.PidFileData{
-		PID:   cmd.Process.Pid,
-		Token: "test-token",
-		Host:  cfg.Gateway.Host,
-		Port:  cfg.Gateway.Port,
-	})
-	t.Cleanup(func() {
-		ppid.RemovePidFile(globalConfigDir())
-	})
-
-	origPidData := gateway.pidData
-	origPicoToken := gateway.picoToken
-	t.Cleanup(func() {
-		gateway.pidData = origPidData
-		gateway.picoToken = origPicoToken
-	})
-
-	gateway.pidData = &ppid.PidFileData{}
-	gateway.picoToken = "ui-token"
-
-	req := httptest.NewRequest(http.MethodGet, "http://launcher.local/pico/ws?session_id=test-session", nil)
-	req.Header.Set("Origin", "http://evil.example")
-	rec := httptest.NewRecorder()
-	handler(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-}
-
-func mustGatewayTestPort(t *testing.T, rawURL string) int {
-	t.Helper()
-
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		t.Fatalf("url.Parse() error = %v", err)
-	}
-
-	port, err := strconv.Atoi(parsed.Port())
-	if err != nil {
-		t.Fatalf("Atoi(%q) error = %v", parsed.Port(), err)
-	}
-
-	return port
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

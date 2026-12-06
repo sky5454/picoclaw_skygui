@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/sipeed/picoclaw/pkg/gatewayipc"
 )
 
 const gatewayCronJobsPath = "/internal/cron/jobs"
-
-var gatewayCronDo = (&http.Client{Timeout: 5 * time.Second}).Do
 
 // registerCronRoutes exposes cron management to the dashboard. The gateway owns
 // the scheduler and the job handler, so mutating endpoints always go through
@@ -68,27 +68,17 @@ func (h *Handler) serveGatewayCron(
 	gatewayPath string,
 	body []byte,
 ) {
-	if !h.gatewayAvailableForProxy() {
-		writeCronProxyError(w, http.StatusServiceUnavailable, "gateway is not running")
-		return
-	}
-
-	gateway.mu.Lock()
-	pidData := gateway.pidData
-	gateway.mu.Unlock()
+	pidData := h.gatewayPidForProxy(r.Context())
 	if pidData == nil || pidData.Token == "" {
 		writeCronProxyError(w, http.StatusServiceUnavailable, "gateway is not running")
 		return
 	}
 
-	target := h.gatewayProxyURL()
-	target.Path = gatewayPath
-
 	var requestBody io.Reader
 	if body != nil {
 		requestBody = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(r.Context(), method, target.String(), requestBody)
+	req, err := http.NewRequestWithContext(r.Context(), method, gatewayipc.BaseURL+gatewayPath, requestBody)
 	if err != nil {
 		writeCronProxyError(w, http.StatusInternalServerError, "failed to build gateway request")
 		return
@@ -98,7 +88,7 @@ func (h *Handler) serveGatewayCron(
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := gatewayCronDo(req)
+	resp, err := h.doGatewayRequest(req, 5*time.Second)
 	if err != nil {
 		writeCronProxyError(w, http.StatusBadGateway, "failed to reach gateway")
 		return

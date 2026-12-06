@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -29,12 +30,12 @@ func (h *Handler) registerPicoRoutes(mux *http.ServeMux) {
 }
 
 // createWsProxy creates a reverse proxy to the current gateway WebSocket endpoint.
-// The gateway bind host and port are resolved from the latest configuration.
+// The gateway endpoint is local to the launcher's data home.
 func (h *Handler) createWsProxy(origProtocol string, upstreamProtocol string) *httputil.ReverseProxy {
 	wsProxy := &httputil.ReverseProxy{
+		Transport: h.gatewayTransport,
 		Rewrite: func(r *httputil.ProxyRequest) {
-			target := h.gatewayProxyURL()
-			r.SetURL(target)
+			r.SetURL(gatewayProxyURL)
 			r.Out.Header.Del(protocolKey)
 			if upstreamProtocol != "" {
 				r.Out.Header.Set(protocolKey, upstreamProtocol)
@@ -59,9 +60,9 @@ func (h *Handler) createWsProxy(origProtocol string, upstreamProtocol string) *h
 
 func (h *Handler) createPicoHTTPProxy(token string) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
+		Transport: h.gatewayTransport,
 		Rewrite: func(r *httputil.ProxyRequest) {
-			target := h.gatewayProxyURL()
-			r.SetURL(target)
+			r.SetURL(gatewayProxyURL)
 			r.Out.Header.Set("Authorization", "Bearer "+token)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -71,37 +72,31 @@ func (h *Handler) createPicoHTTPProxy(token string) *httputil.ReverseProxy {
 	}
 }
 
-func (h *Handler) gatewayAvailableForProxy() bool {
-	gateway.mu.Lock()
-	ensurePicoTokenCachedLocked(h.configPath)
-	cachedPID := gateway.pidData
-	trackedCmd := gateway.cmd
-	gateway.mu.Unlock()
-
-	if pidData := h.sanitizeGatewayPidData(ppid.ReadPidFileWithCheck(globalConfigDir()), nil); pidData != nil {
+// gatewayPidForProxy returns the verified IPC gateway identity and credentials.
+// Keep a verified PID across a brief PID-file gap while the same IPC endpoint answers.
+func (h *Handler) gatewayPidForProxy(ctx context.Context) *ppid.PidFileData {
+	pidData, err := h.readGatewayPID(ctx)
+	if err != nil {
+		return nil
+	}
+	if pidData == nil {
 		gateway.mu.Lock()
-		gateway.pidData = pidData
-		setGatewayRuntimeStatusLocked("running")
+		cachedPID := gateway.pidData
 		gateway.mu.Unlock()
-		return true
-	}
-
-	if cachedPID == nil {
-		return false
-	}
-
-	if isCmdProcessAliveLocked(trackedCmd) {
-		return true
+		if cachedPID == nil || h.validateGatewayPID(ctx, cachedPID) != nil {
+			return nil
+		}
+		pidData = cachedPID
 	}
 
 	gateway.mu.Lock()
-	if gateway.cmd == trackedCmd {
-		gateway.pidData = nil
-		setGatewayRuntimeStatusLocked("stopped")
+	defer gateway.mu.Unlock()
+	if gateway.owned && (gateway.cmd == nil || gateway.cmd.Process == nil || gateway.cmd.Process.Pid != pidData.PID) {
+		return nil
 	}
-	available := gateway.pidData != nil
-	gateway.mu.Unlock()
-	return available
+	ensurePicoTokenCachedLocked(h.configPath)
+	gateway.pidData = pidData
+	return pidData
 }
 
 func decodePicoSettings(cfg *config.Config) (config.PicoSettings, bool) {
@@ -150,7 +145,7 @@ func (h *Handler) writePicoInfoResponse(
 // on the upstream gateway request.
 func (h *Handler) handleWebSocketProxy() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !h.gatewayAvailableForProxy() {
+		if h.gatewayPidForProxy(r.Context()) == nil {
 			logger.Warnf("Gateway not available for WebSocket proxy")
 			http.Error(w, "Gateway not available", http.StatusServiceUnavailable)
 			return
@@ -176,7 +171,7 @@ func (h *Handler) handlePicoMediaProxy() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// An attachment opened as a document must not inherit the dashboard's script or storage access.
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
-		if !h.gatewayAvailableForProxy() {
+		if h.gatewayPidForProxy(r.Context()) == nil {
 			logger.Warnf("Gateway not available for Pico media proxy")
 			http.Error(w, "Gateway not available", http.StatusServiceUnavailable)
 			return

@@ -2,9 +2,9 @@ package api
 
 import (
 	"net/http"
-	"strings"
 	"sync"
 
+	"github.com/sipeed/picoclaw/pkg/gatewayipc"
 	"github.com/sky5454/picoclaw_skygui/webgui/core/launcherconfig"
 )
 
@@ -13,9 +13,8 @@ type Handler struct {
 	configPath                 string
 	serverPort                 int
 	serverPublic               bool
-	serverPublicExplicit       bool
-	serverHostInput            string
-	serverHostExplicit         bool
+	gatewayHome                string
+	gatewayTransport           *http.Transport
 	serverCIDRs                []string
 	serverAllowLocalhostBypass bool
 	serverTrustedProxyCIDRs    []string
@@ -35,7 +34,10 @@ type Handler struct {
 
 // NewHandler creates an instance of the API handler.
 func NewHandler(configPath string) *Handler {
+	home := globalConfigDir()
 	return &Handler{
+		gatewayHome:                home,
+		gatewayTransport:           gatewayipc.Transport(home),
 		configPath:                 configPath,
 		serverPort:                 launcherconfig.DefaultPort,
 		serverAllowLocalhostBypass: launcherconfig.Default().AllowLocalhostBypass,
@@ -47,28 +49,15 @@ func NewHandler(configPath string) *Handler {
 }
 
 // SetServerOptions stores current backend listen options for fallback behavior.
-func (h *Handler) SetServerOptions(port int, public bool, publicExplicit bool, allowedCIDRs []string) {
+func (h *Handler) SetServerOptions(port int, public bool, allowedCIDRs []string) {
 	h.serverPort = port
 	h.serverPublic = public
-	h.serverPublicExplicit = publicExplicit
-	h.serverHostInput = ""
-	h.serverHostExplicit = false
 	h.serverCIDRs = append([]string(nil), allowedCIDRs...)
 }
 
 func (h *Handler) SetServerAccessOptions(allowLocalhostBypass bool, trustedProxyCIDRs []string) {
 	h.serverAllowLocalhostBypass = allowLocalhostBypass
 	h.serverTrustedProxyCIDRs = append([]string(nil), trustedProxyCIDRs...)
-}
-
-// SetServerBindHost stores the launcher's effective bind host.
-// When explicit is true, hostInput is the normalized -host / PICOCLAW_LAUNCHER_HOST value.
-func (h *Handler) SetServerBindHost(hostInput string, explicit bool) {
-	h.serverHostInput = strings.TrimSpace(hostInput)
-	if !explicit {
-		h.serverHostInput = ""
-	}
-	h.serverHostExplicit = explicit
 }
 
 func (h *Handler) SetDebug(debug bool) {

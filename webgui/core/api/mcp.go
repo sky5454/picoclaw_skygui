@@ -9,12 +9,11 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
+	"github.com/sipeed/picoclaw/pkg/gatewayipc"
 	picomcp "github.com/sipeed/picoclaw/pkg/mcp"
 )
 
 const gatewayMCPStatusPath = "/internal/mcp/status"
-
-var gatewayMCPDo = (&http.Client{Timeout: 3 * time.Second}).Do
 
 func (h *Handler) registerMCPRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/agents/mcp", h.handleGetMCPStatus)
@@ -67,23 +66,16 @@ func (h *Handler) fetchGatewayMCPStatus(
 	ctxRequest *http.Request,
 	cfg *config.Config,
 ) (picomcp.DashboardResponse, bool) {
-	if !h.gatewayAvailableForProxy() {
-		return picomcp.DashboardResponse{}, false
-	}
-	gateway.mu.Lock()
-	pidData := gateway.pidData
-	gateway.mu.Unlock()
+	pidData := h.gatewayPidForProxy(ctxRequest.Context())
 	if pidData == nil || pidData.Token == "" {
 		return picomcp.DashboardResponse{}, false
 	}
-	target := h.gatewayProxyURL()
-	target.Path = gatewayMCPStatusPath
-	req, err := http.NewRequestWithContext(ctxRequest.Context(), http.MethodGet, target.String(), nil)
+	req, err := http.NewRequestWithContext(ctxRequest.Context(), http.MethodGet, gatewayipc.BaseURL+gatewayMCPStatusPath, nil)
 	if err != nil {
 		return picomcp.DashboardResponse{}, false
 	}
 	req.Header.Set("Authorization", "Bearer "+pidData.Token)
-	resp, err := gatewayMCPDo(req)
+	resp, err := h.doGatewayRequest(req, 3*time.Second)
 	if err != nil {
 		return picomcp.DashboardResponse{}, false
 	}

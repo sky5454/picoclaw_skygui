@@ -4,6 +4,10 @@
 
 PicoClaw 桌面版使用 Wails v3 提供原生窗口和系统托盘。桌面窗口与浏览器共用 Go 服务、面板登录、会话、管理 API 和 WebSocket。聊天和工具执行由配套的 `picoclaw.exe gateway` 提供。
 
+WebGUI 仓库维护前端和后端，Agent 引擎由本体仓库的 `webgui_core` 分支维护。Windows 后端通过当前用户专用的命名管道访问引擎，Unix 平台使用 Unix 域套接字。聊天、附件和健康检查都经过这条连接。浏览器和桌面窗口都访问面板地址。升级时请成对替换两个程序，先从旧版托盘退出以释放原网关。
+
+启用 LINE 时，请把回调 URL 指向 WebGUI 面板的地址，并保留配置的回调路径。启用 A2A 服务端或 MaixCam 时，由 WebGUI 后端监听对应渠道配置的端口，再通过本地 IPC 转给引擎。
+
 | 目录 | 职责 |
 | --- | --- |
 | `core/` | 绑定监听地址，加载配置，挂载管理 API 和认证中间件，管理网关子进程 |
@@ -42,7 +46,7 @@ $env:PICOCLAW_HOME = 'I:\PicoClaw\data'
 
 直接启动或开机自启时，如果程序位于 `bin` 目录，其上一级已有 `data/config.json` 和 `cache/tmp`，且未设置 `PICOCLAW_HOME` 或 `PICOCLAW_CONFIG`，就使用这套安装的 `data` 目录，并把本次运行的临时文件放在 `cache/tmp`。
 
-一般安装使用 `~/.picoclaw`。可以用 `PICOCLAW_HOME` 指定数据目录。配置文件默认是该目录的 `config.json`，也可以使用 `PICOCLAW_CONFIG` 或最后一个位置参数指定。Windows 的 WebView2 配置和缓存位于数据目录下的 `desktop/webview2`。`PICOCLAW_BINARY` 可指定网关程序，默认使用同目录的 `picoclaw.exe`。并行预览需要独立的数据目录、面板端口和网关端口。
+一般安装使用 `~/.picoclaw`。可以用 `PICOCLAW_HOME` 指定数据目录。配置文件默认是该目录的 `config.json`，也可以使用 `PICOCLAW_CONFIG` 或最后一个位置参数指定。Windows 的 WebView2 配置和缓存位于数据目录下的 `desktop/webview2`。`PICOCLAW_BINARY` 可指定网关程序，默认使用同目录的 `picoclaw.exe`。并行预览使用独立的数据目录和面板端口。每个数据目录对应独立的引擎 IPC 地址。
 
 ### 原生文件操作与浏览器
 

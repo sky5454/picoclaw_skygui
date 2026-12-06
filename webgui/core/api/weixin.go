@@ -236,7 +236,7 @@ func (h *Handler) saveWeixinBinding(token, accountID string) error {
 		return err
 	}
 
-	status := h.gatewayStatusData()
+	status := h.gatewayStatusData(context.Background())
 	gatewayStatus, _ := status["gateway_status"].(string)
 	if gatewayStatus != "running" {
 		return nil

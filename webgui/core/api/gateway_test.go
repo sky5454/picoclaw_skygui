@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,22 +31,6 @@ func startLongRunningProcess(t *testing.T) *exec.Cmd {
 	} else {
 		cmd = exec.Command("sleep", "30")
 	}
-
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("Start() error = %v", err)
-	}
-
-	return cmd
-}
-
-func startGatewayLikeProcess(t *testing.T) *exec.Cmd {
-	t.Helper()
-
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		t.Skip("gateway-like process commandline check is not deterministic on Windows tests")
-	}
-	cmd = exec.Command("sh", "-c", "sleep 30 # picoclaw gateway")
 
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("Start() error = %v", err)
@@ -96,7 +81,7 @@ func resetGatewayTestState(t *testing.T) {
 	t.Helper()
 
 	originalHealthGet := gatewayHealthGet
-	originalProcessMatcher := gatewayProcessMatcher
+	originalIdentity := gatewayProcessIdentity
 	originalExecCommand := gatewayExecCommand
 	originalKillProcessGroup := gatewayKillProcessGroup
 	originalRestartGracePeriod := gatewayRestartGracePeriod
@@ -105,7 +90,7 @@ func resetGatewayTestState(t *testing.T) {
 	t.Setenv("PICOCLAW_HOME", t.TempDir())
 	t.Cleanup(func() {
 		gatewayHealthGet = originalHealthGet
-		gatewayProcessMatcher = originalProcessMatcher
+		gatewayProcessIdentity = originalIdentity
 		gatewayExecCommand = originalExecCommand
 		gatewayKillProcessGroup = originalKillProcessGroup
 		gatewayRestartGracePeriod = originalRestartGracePeriod
@@ -118,6 +103,8 @@ func resetGatewayTestState(t *testing.T) {
 		gateway.owned = false
 		gateway.bootDefaultModel = ""
 		gateway.bootConfigSignature = ""
+		gateway.picoToken = ""
+		gateway.exited = nil
 		setGatewayRuntimeStatusLocked("stopped")
 		gateway.mu.Unlock()
 	})
@@ -136,9 +123,9 @@ func TestPicoGatewayProtocol(t *testing.T) {
 }
 
 type gatewayStartEnvSnapshot struct {
-	GatewayHost    string `json:"gateway_host"`
-	GatewayHostSet bool   `json:"gateway_host_set"`
-	ConfigPath     string `json:"config_path"`
+	GatewayHost string `json:"gateway_host"`
+	Home        string `json:"home"`
+	ConfigPath  string `json:"config_path"`
 }
 
 func TestGatewayStartHelperProcess(t *testing.T) {
@@ -153,11 +140,11 @@ func TestGatewayStartHelperProcess(t *testing.T) {
 		t.Skip("helper process")
 	}
 
-	host, ok := os.LookupEnv(config.EnvGatewayHost)
+	host := os.Getenv(config.EnvGatewayHost)
 	raw, err := json.Marshal(gatewayStartEnvSnapshot{
-		GatewayHost:    host,
-		GatewayHostSet: ok,
-		ConfigPath:     os.Getenv(config.EnvConfig),
+		GatewayHost: host,
+		Home:        os.Getenv(config.EnvHome),
+		ConfigPath:  os.Getenv(config.EnvConfig),
 	})
 	if err != nil {
 		_, _ = io.WriteString(os.Stderr, err.Error())
@@ -168,22 +155,6 @@ func TestGatewayStartHelperProcess(t *testing.T) {
 		os.Exit(2)
 	}
 	os.Exit(0)
-}
-
-func unsetGatewayStartEnvForTest(t *testing.T, key string) {
-	t.Helper()
-
-	prev, hadPrev := os.LookupEnv(key)
-	if err := os.Unsetenv(key); err != nil {
-		t.Fatalf("Unsetenv(%q) error = %v", key, err)
-	}
-	t.Cleanup(func() {
-		if hadPrev {
-			_ = os.Setenv(key, prev)
-			return
-		}
-		_ = os.Unsetenv(key)
-	})
 }
 
 func newGatewayStartTestHandler(t *testing.T) *Handler {
@@ -197,14 +168,12 @@ func newGatewayStartTestHandler(t *testing.T) *Handler {
 	}
 
 	h := NewHandler(configPath)
-	h.SetServerOptions(18800, false, false, nil)
+	h.SetServerOptions(18800, false, nil)
 	return h
 }
 
 func startGatewayAndCaptureEnv(t *testing.T, h *Handler) gatewayStartEnvSnapshot {
 	t.Helper()
-
-	unsetGatewayStartEnvForTest(t, config.EnvGatewayHost)
 
 	envPath := filepath.Join(t.TempDir(), "gateway-child-env.json")
 	gatewayExecCommand = func(_ string, _ ...string) *exec.Cmd {
@@ -217,7 +186,7 @@ func startGatewayAndCaptureEnv(t *testing.T, h *Handler) gatewayStartEnvSnapshot
 		)
 	}
 
-	pid, err := h.startGatewayLocked("starting", 0)
+	pid, err := h.startGatewayLocked("starting", nil)
 	if err != nil {
 		t.Fatalf("startGatewayLocked() error = %v", err)
 	}
@@ -246,45 +215,22 @@ func startGatewayAndCaptureEnv(t *testing.T, h *Handler) gatewayStartEnvSnapshot
 	}
 }
 
-func TestStartGatewayLocked_ForwardsLauncherHostOverrideToGatewayEnv(t *testing.T) {
+func TestStartGatewayLocked_UsesLauncherHomeAndLeavesLegacyHostUnchanged(t *testing.T) {
 	h := newGatewayStartTestHandler(t)
-	h.SetServerBindHost("127.0.0.1,::1", true)
+	h.SetServerOptions(18800, true, nil)
+	wantHome := h.gatewayHome
+	t.Setenv(config.EnvHome, t.TempDir())
+	t.Setenv(config.EnvGatewayHost, "127.0.0.1")
 
 	snapshot := startGatewayAndCaptureEnv(t, h)
-	if !snapshot.GatewayHostSet {
-		t.Fatal("gateway host env was not set")
+	if snapshot.GatewayHost != "127.0.0.1" {
+		t.Fatalf("gateway host env = %q, want legacy environment value", snapshot.GatewayHost)
 	}
-	if snapshot.GatewayHost != "127.0.0.1,::1" {
-		t.Fatalf("gateway host env = %q, want %q", snapshot.GatewayHost, "127.0.0.1,::1")
+	if snapshot.Home != wantHome {
+		t.Fatalf("home env = %q, want %q", snapshot.Home, wantHome)
 	}
 	if snapshot.ConfigPath != h.configPath {
 		t.Fatalf("config env = %q, want %q", snapshot.ConfigPath, h.configPath)
-	}
-}
-
-func TestStartGatewayLocked_ForwardsLauncherHostFromEnvironmentToGatewayEnv(t *testing.T) {
-	h := newGatewayStartTestHandler(t)
-	h.SetServerBindHost("::", true)
-
-	snapshot := startGatewayAndCaptureEnv(t, h)
-	if !snapshot.GatewayHostSet {
-		t.Fatal("gateway host env was not set")
-	}
-	if snapshot.GatewayHost != "::" {
-		t.Fatalf("gateway host env = %q, want %q", snapshot.GatewayHost, "::")
-	}
-}
-
-func TestStartGatewayLocked_ForwardsWildcardHostForPublicLauncher(t *testing.T) {
-	h := newGatewayStartTestHandler(t)
-	h.SetServerOptions(18800, true, true, nil)
-
-	snapshot := startGatewayAndCaptureEnv(t, h)
-	if !snapshot.GatewayHostSet {
-		t.Fatal("gateway host env was not set")
-	}
-	if snapshot.GatewayHost != "*" {
-		t.Fatalf("gateway host env = %q, want %q", snapshot.GatewayHost, "*")
 	}
 }
 
@@ -303,13 +249,13 @@ func TestStartGatewayLocked_UsesReloadedConfigForBootSignature(t *testing.T) {
 	}
 
 	h := NewHandler(configPath)
-	h.SetServerOptions(18800, false, false, nil)
+	h.SetServerOptions(18800, false, nil)
 	gatewayExecCommand = func(_ string, _ ...string) *exec.Cmd {
 		return exec.Command("sleep", "30")
 	}
 
 	originalSignature := computeConfigSignature(cfg)
-	pid, err := h.startGatewayLocked("starting", 0)
+	pid, err := h.startGatewayLocked("starting", nil)
 	if err != nil {
 		t.Fatalf("startGatewayLocked() error = %v", err)
 	}
@@ -397,102 +343,24 @@ func TestGatewayStartReady_RejectsASROnlyDefaultModel(t *testing.T) {
 	}
 }
 
-func TestLooksLikeGatewayCommandLine(t *testing.T) {
-	cases := []struct {
-		name    string
-		cmdline string
-		want    bool
-	}{
-		{
-			name:    "default picoclaw gateway",
-			cmdline: "/usr/local/bin/picoclaw gateway -E",
-			want:    true,
-		},
-		{
-			name:    "renamed binary with gateway subcommand",
-			cmdline: "/opt/bin/custom-claw gateway -E -d",
-			want:    true,
-		},
-		{
-			name:    "standalone gateway binary path",
-			cmdline: "/opt/bin/gateway -E",
-			want:    true,
-		},
-		{
-			name:    "non gateway process",
-			cmdline: "/bin/sleep 30",
-			want:    false,
-		},
-		{
-			name:    "gateway substring only",
-			cmdline: "/opt/bin/gatewayd --serve",
-			want:    false,
-		},
-	}
+func TestGatewayPIDRequiresMatchingIPCHealthPID(t *testing.T) {
+	resetGatewayTestState(t)
+	h := NewHandler(filepath.Join(t.TempDir(), "config.json"))
+	pidData := &ppid.PidFileData{PID: 1234, Transport: gatewayTransportIPC}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := looksLikeGatewayCommandLine(tc.cmdline)
-			if got != tc.want {
-				t.Fatalf("looksLikeGatewayCommandLine(%q) = %v, want %v", tc.cmdline, got, tc.want)
+	for _, observedPID := range []int{1234, 4321, 0} {
+		gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
+			return mockGatewayHealthResponse(http.StatusOK, observedPID), nil
+		}
+
+		err := h.validateGatewayPID(t.Context(), pidData)
+		if observedPID == pidData.PID {
+			if err != nil {
+				t.Fatalf("validateGatewayPID() with a matching PID: %v", err)
 			}
-		})
-	}
-}
-
-func TestValidateGatewayPidDataAcceptsHealthWhenMatcherInconclusive(t *testing.T) {
-	resetGatewayTestState(t)
-
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	h := NewHandler(configPath)
-
-	const testPID = 34567
-	pidData := &ppid.PidFileData{
-		PID:  testPID,
-		Host: "127.0.0.1",
-		Port: 18790,
-	}
-
-	gatewayProcessMatcher = func(int) (bool, bool) { return false, false }
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
-		return mockGatewayHealthResponse(http.StatusOK, testPID), nil
-	}
-
-	ok, decisive, reason := h.validateGatewayPidData(pidData, nil)
-	if !ok {
-		t.Fatalf("validateGatewayPidData() ok = false, want true (reason=%q)", reason)
-	}
-	if !decisive {
-		t.Fatalf("validateGatewayPidData() decisive = false, want true")
-	}
-}
-
-func TestValidateGatewayPidDataRejectsHealthPidMismatchWhenMatcherInconclusive(t *testing.T) {
-	resetGatewayTestState(t)
-
-	configPath := filepath.Join(t.TempDir(), "config.json")
-	h := NewHandler(configPath)
-
-	pidData := &ppid.PidFileData{
-		PID:  34567,
-		Host: "127.0.0.1",
-		Port: 18790,
-	}
-
-	gatewayProcessMatcher = func(int) (bool, bool) { return false, false }
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
-		return mockGatewayHealthResponse(http.StatusOK, 99999), nil
-	}
-
-	ok, decisive, reason := h.validateGatewayPidData(pidData, nil)
-	if ok {
-		t.Fatalf("validateGatewayPidData() ok = true, want false")
-	}
-	if !decisive {
-		t.Fatalf("validateGatewayPidData() decisive = false, want true")
-	}
-	if !strings.Contains(reason, "health pid mismatch") {
-		t.Fatalf("validateGatewayPidData() reason = %q, want contains %q", reason, "health pid mismatch")
+		} else if err == nil || !strings.Contains(err.Error(), "PID mismatch") {
+			t.Fatalf("validateGatewayPID() with PID %d = %v, want mismatch", observedPID, err)
+		}
 	}
 }
 
@@ -962,7 +830,7 @@ func TestGatewayStatusKeepsRunningWhenHealthProbeFailsAfterRunning(t *testing.T)
 	setGatewayRuntimeStatusLocked("running")
 	gateway.mu.Unlock()
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return nil, errors.New("probe failed")
 	}
 
@@ -1070,7 +938,7 @@ func TestGatewayStatusDowngradesRunningWhenTrackedProcessExitedAndPidFileMissing
 	}
 }
 
-func TestGatewayStatusIgnoresAndRemovesPidFileForNonGatewayProcess(t *testing.T) {
+func TestGatewayStatusPreservesLiveLegacyPIDFile(t *testing.T) {
 	resetGatewayTestState(t)
 
 	configPath := filepath.Join(t.TempDir(), "config.json")
@@ -1108,16 +976,16 @@ func TestGatewayStatusIgnoresAndRemovesPidFileForNonGatewayProcess(t *testing.T)
 	if got := body["gateway_status"]; got != "stopped" {
 		t.Fatalf("gateway_status = %#v, want %q", got, "stopped")
 	}
-	if _, err := os.Stat(pidPath); !os.IsNotExist(err) {
-		t.Fatal("stale pid file should be removed for non-gateway process")
+	if got := body["gateway_start_allowed"]; got != false {
+		t.Fatalf("gateway_start_allowed = %#v, want false", got)
+	}
+	if _, err := os.Stat(pidPath); err != nil {
+		t.Fatalf("legacy live PID file was not preserved: %v", err)
 	}
 }
 
 func TestGatewayStopRefusesNonGatewayAttachedProcess(t *testing.T) {
 	resetGatewayTestState(t)
-	if runtime.GOOS == "windows" {
-		t.Skip("commandline-based process type check is best-effort on Windows")
-	}
 
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	h := NewHandler(configPath)
@@ -1138,28 +1006,65 @@ func TestGatewayStopRefusesNonGatewayAttachedProcess(t *testing.T) {
 	setGatewayRuntimeStatusLocked("running")
 	gateway.mu.Unlock()
 
+	writeTestPidFile(t, ppid.PidFileData{
+		PID: cmd.Process.Pid, Transport: gatewayTransportIPC,
+	})
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
+		return mockGatewayHealthResponse(http.StatusOK, os.Getpid()), nil
+	}
+
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/gateway/stop", nil)
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusConflict)
 	}
 	if !isCmdProcessAliveLocked(cmd) {
 		t.Fatal("non-gateway process should not be terminated by /api/gateway/stop")
 	}
 }
 
+func TestGatewayStopRejectsWrongIPCToken(t *testing.T) {
+	resetGatewayTestState(t)
+	cmd := startLongRunningProcess(t)
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	gatewayProcessIdentity = func(context.Context, int) bool { return true }
+	writeTestPidFile(t, ppid.PidFileData{
+		PID: cmd.Process.Pid, Token: "wrong-token", Transport: gatewayTransportIPC,
+	})
+	serveTestGatewayIPC(t, cmd.Process.Pid, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/reload/status" || r.Header.Get("Authorization") != "Bearer wrong-token" {
+			t.Errorf("identity verification request = %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+
+	h := NewHandler(filepath.Join(globalConfigDir(), "config.json"))
+	t.Cleanup(func() {
+		if err := h.Shutdown(); err != nil {
+			t.Errorf("shutdown: %v", err)
+		}
+	})
+	rec := httptest.NewRecorder()
+	h.handleGatewayStop(rec, httptest.NewRequest(http.MethodPost, "/api/gateway/stop", nil))
+	if rec.Code != http.StatusConflict || !isCmdProcessAliveLocked(cmd) {
+		t.Fatalf("stop status = %d, want conflict with process still running", rec.Code)
+	}
+}
+
 func TestGatewayStatusReportsRunningFromPidProbe(t *testing.T) {
 	resetGatewayTestState(t)
-	gatewayProcessMatcher = func(int) (bool, bool) { return true, true }
 
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	h := NewHandler(configPath)
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 
-	cmd := startGatewayLikeProcess(t)
+	cmd := startLongRunningProcess(t)
 	t.Cleanup(func() {
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
@@ -1171,15 +1076,15 @@ func TestGatewayStatusReportsRunningFromPidProbe(t *testing.T) {
 	setGatewayRuntimeStatusLocked("stopped")
 	gateway.mu.Unlock()
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return mockGatewayHealthResponse(http.StatusOK, cmd.Process.Pid), nil
 	}
 
 	writeTestPidFile(t, ppid.PidFileData{
-		PID:   cmd.Process.Pid,
-		Token: "test-token",
-		Host:  "127.0.0.1",
-		Port:  18790,
+		PID:       cmd.Process.Pid,
+		Token:     "test-token",
+		Host:      "127.0.0.1",
+		Transport: gatewayTransportIPC,
 	})
 
 	rec := httptest.NewRecorder()
@@ -1205,7 +1110,6 @@ func TestGatewayStatusReportsRunningFromPidProbe(t *testing.T) {
 
 func TestGatewayStatusRequiresRestartAfterDefaultModelChange(t *testing.T) {
 	resetGatewayTestState(t)
-	gatewayProcessMatcher = func(int) (bool, bool) { return true, true }
 
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	cfg := config.DefaultConfig()
@@ -1224,7 +1128,7 @@ func TestGatewayStatusRequiresRestartAfterDefaultModelChange(t *testing.T) {
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 
-	cmd := startGatewayLikeProcess(t)
+	cmd := startLongRunningProcess(t)
 	t.Cleanup(func() {
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
@@ -1232,10 +1136,10 @@ func TestGatewayStatusRequiresRestartAfterDefaultModelChange(t *testing.T) {
 		_ = cmd.Wait()
 	})
 	writeTestPidFile(t, ppid.PidFileData{
-		PID:   cmd.Process.Pid,
-		Token: "test-token",
-		Host:  "127.0.0.1",
-		Port:  18790,
+		PID:       cmd.Process.Pid,
+		Token:     "test-token",
+		Host:      "127.0.0.1",
+		Transport: gatewayTransportIPC,
 	})
 
 	bootSignature := computeConfigSignature(cfg)
@@ -1255,8 +1159,8 @@ func TestGatewayStatusRequiresRestartAfterDefaultModelChange(t *testing.T) {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
-		return mockGatewayHealthResponse(http.StatusOK, os.Getpid()), nil
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
+		return mockGatewayHealthResponse(http.StatusOK, cmd.Process.Pid), nil
 	}
 
 	rec := httptest.NewRecorder()
@@ -1343,7 +1247,7 @@ func TestGatewayStatusRequiresRestartAfterFallbackOrderChange(t *testing.T) {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return mockGatewayHealthResponse(http.StatusOK, os.Getpid()), nil
 	}
 
@@ -1427,7 +1331,7 @@ func TestGatewayStatusRequiresRestartAfterToolChange(t *testing.T) {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return mockGatewayHealthResponse(http.StatusOK, os.Getpid()), nil
 	}
 
@@ -1493,7 +1397,7 @@ func TestGatewayStatusRequiresRestartAfterChannelChange(t *testing.T) {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return mockGatewayHealthResponse(http.StatusOK, os.Getpid()), nil
 	}
 
@@ -1556,7 +1460,7 @@ func TestGatewayStatusRequiresRestartAfterDefaultModelStreamingChange(t *testing
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return mockGatewayHealthResponse(http.StatusOK, os.Getpid()), nil
 	}
 
@@ -2105,7 +2009,7 @@ func TestGatewayStatusRequiresRestartAfterWebSearchConfigChange(t *testing.T) {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return mockGatewayHealthResponse(http.StatusOK, os.Getpid()), nil
 	}
 
@@ -2168,7 +2072,7 @@ func TestGatewayStatusNoRestartRequiredForNonSensitiveChanges(t *testing.T) {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return mockGatewayHealthResponse(http.StatusOK, os.Getpid()), nil
 	}
 
@@ -2224,7 +2128,7 @@ func TestGatewayStatusNoRestartRequiredWhenNotRunning(t *testing.T) {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return nil, errors.New("no gateway running")
 	}
 
@@ -2272,7 +2176,7 @@ func TestGatewayStatusReturnsErrorAfterStartupWindowExpires(t *testing.T) {
 	gateway.startupDeadline = time.Now().Add(-time.Second)
 	gateway.mu.Unlock()
 
-	gatewayHealthGet = func(string, time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return nil, errors.New("probe failed")
 	}
 
@@ -2298,7 +2202,7 @@ func TestGatewayStatusReturnsRestartingDuringRestartGap(t *testing.T) {
 	resetGatewayTestState(t)
 
 	// Mock health check to return error, so it won't override our "restarting" status
-	gatewayHealthGet = func(url string, timeout time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return nil, errors.New("mock health check error")
 	}
 
@@ -2419,6 +2323,7 @@ func TestGatewayRestartKeepsOldProcessWhenItDoesNotExitInTime(t *testing.T) {
 
 	gateway.mu.Lock()
 	gateway.cmd = cmd
+	gateway.owned = true
 	gateway.bootDefaultModel = "existing-model"
 	setGatewayRuntimeStatusLocked("running")
 	gateway.mu.Unlock()
@@ -2473,8 +2378,8 @@ func TestGatewayRestartForceKillsWithProcessGroupHelper(t *testing.T) {
 		return killErr
 	}
 
-	if err := stopGatewayProcessForRestart(cmd); err != nil {
-		t.Fatalf("stopGatewayProcessForRestart() error = %v", err)
+	if err := stopGatewayProcess(cmd, true); err != nil {
+		t.Fatalf("stopGatewayProcess() error = %v", err)
 	}
 	if !called {
 		t.Fatal("expected restart timeout to force-kill through gatewayKillProcessGroup")
@@ -2485,7 +2390,7 @@ func TestGatewayRestartReturnsErrorStatusWhenReplacementFailsToStart(t *testing.
 	resetGatewayTestState(t)
 
 	// Mock health check to return error, so it won't override our "error" status
-	gatewayHealthGet = func(url string, timeout time.Duration) (*http.Response, error) {
+	gatewayHealthGet = func(*Handler, context.Context, time.Duration) (*http.Response, error) {
 		return nil, errors.New("mock health check error")
 	}
 

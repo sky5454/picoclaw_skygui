@@ -205,7 +205,7 @@ func (h *Handler) saveWecomBinding(botID, secret string) error {
 		return err
 	}
 
-	status := h.gatewayStatusData()
+	status := h.gatewayStatusData(context.Background())
 	gatewayStatus, _ := status["gateway_status"].(string)
 	if gatewayStatus != "running" {
 		return nil

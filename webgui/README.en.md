@@ -4,6 +4,10 @@ English · [简体中文](README.md)
 
 PicoClaw Desktop uses Wails v3 for its native window and system tray. The desktop window and browser share the same Go service, dashboard authentication, sessions, management API, and WebSocket. The companion `picoclaw.exe gateway` process calls the model and runs tools.
 
+The WebGUI repository owns the frontend and backend. The engine lives on the engine repository’s `webgui_core` branch. The backend reaches it over a per-user Windows named pipe or a Unix domain socket. Chat, attachments and health checks use this connection. Both the browser and the desktop window connect to the dashboard address. To upgrade, quit the old tray application and replace the two binaries together.
+
+For LINE, point the callback URL at the WebGUI dashboard address and keep the configured callback path. When the A2A server or MaixCam is enabled, the WebGUI backend listens on that channel’s configured port and forwards incoming connections to the engine over local IPC.
+
 | Directory | Responsibility |
 | --- | --- |
 | `core/` | Bind listeners, load configuration, serve authenticated management routes, and manage the gateway process |
@@ -42,7 +46,7 @@ The dashboard defaults to `http://127.0.0.1:18800`. Use `-console` for browser m
 
 For direct launch and launch at sign-in, an executable in `bin` uses the installation's `data` directory and puts temporary files in `cache/tmp` when `data/config.json` and `cache/tmp` already exist alongside `bin`. An explicit `PICOCLAW_HOME` or `PICOCLAW_CONFIG` takes precedence.
 
-Standard installations use `~/.picoclaw`. Set `PICOCLAW_HOME` to choose the data directory. The config file defaults to `config.json` in that directory. Use `PICOCLAW_CONFIG` or the final positional argument to select another config. Windows stores the WebView2 profile and cache in `desktop/webview2` under the data directory. Set `PICOCLAW_BINARY` to use a specific gateway executable. The default is `picoclaw.exe` next to the desktop executable. A parallel preview needs a separate data directory, dashboard port, and gateway port.
+Standard installations use `~/.picoclaw`. Set `PICOCLAW_HOME` to choose the data directory. The config file defaults to `config.json` in that directory. Use `PICOCLAW_CONFIG` or the final positional argument to select another config. Windows stores the WebView2 profile and cache in `desktop/webview2` under the data directory. Set `PICOCLAW_BINARY` to use a specific gateway executable. The default is `picoclaw.exe` next to the desktop executable. A parallel preview needs a separate data directory and dashboard port. Each data directory has its own gateway IPC endpoint.
 
 ### Native file actions and the browser
 

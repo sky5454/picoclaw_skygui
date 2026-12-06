@@ -21,7 +21,7 @@ func TestShutdownRespectsGatewayOwnership(t *testing.T) {
 	gatewayExecCommand = func(string, ...string) *exec.Cmd { return newCommand() }
 
 	gateway.mu.Lock()
-	_, err := h.startGatewayLocked("starting", 0)
+	_, err := h.startGatewayLocked("starting", nil)
 	child, exited := gateway.cmd, gateway.exited
 	gateway.mu.Unlock()
 	if err != nil {

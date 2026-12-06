@@ -2,12 +2,10 @@ package api
 
 import (
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
+	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -92,56 +90,27 @@ func (f *fakeGatewayReloadServer) setLastError(err string) {
 	f.postError = err
 }
 
-func newFakeGatewayReloadServer(t *testing.T, token string) (*fakeGatewayReloadServer, *httptest.Server) {
+func newFakeGatewayReloadServer(t *testing.T, token string) *fakeGatewayReloadServer {
 	t.Helper()
 
 	fake := &fakeGatewayReloadServer{token: token}
-	server := httptest.NewServer(fake)
-	t.Cleanup(server.Close)
-	return fake, server
+	serveTestGatewayIPC(t, os.Getpid(), fake)
+	return fake
 }
 
-func attachFakeGateway(t *testing.T, server *httptest.Server, token string) {
+func attachFakeGateway(t *testing.T, token string) {
 	t.Helper()
 
-	cmd := startGatewayLikeProcess(t)
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
+	writeTestPidFile(t, ppid.PidFileData{
+		PID: os.Getpid(), Token: token, Transport: gatewayTransportIPC,
 	})
-
-	parsed, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatalf("parse fake gateway URL: %v", err)
-	}
-	host, portText, err := net.SplitHostPort(parsed.Host)
-	if err != nil {
-		t.Fatalf("split fake gateway host: %v", err)
-	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		t.Fatalf("parse fake gateway port: %v", err)
-	}
-
-	gateway.mu.Lock()
-	gateway.cmd = cmd
-	gateway.pidData = &ppid.PidFileData{
-		PID:   cmd.Process.Pid,
-		Token: token,
-		Host:  host,
-		Port:  port,
-	}
-	setGatewayRuntimeStatusLocked("running")
-	gateway.mu.Unlock()
 }
 
 func TestReloadGatewayAfterConfigSaveUpdatesBootSignature(t *testing.T) {
 	resetGatewayTestState(t)
 
-	fake, server := newFakeGatewayReloadServer(t, "gateway-token")
-	attachFakeGateway(t, server, "gateway-token")
+	fake := newFakeGatewayReloadServer(t, "gateway-token")
+	attachFakeGateway(t, "gateway-token")
 
 	cfg := config.DefaultConfig()
 	cfg.Agents.Defaults.ModelName = cfg.ModelList[0].ModelName
@@ -152,7 +121,7 @@ func TestReloadGatewayAfterConfigSaveUpdatesBootSignature(t *testing.T) {
 	gateway.mu.Unlock()
 
 	h := NewHandler(filepath.Join(t.TempDir(), "config.json"))
-	if err := h.reloadGatewayAfterConfigSave(cfg); err != nil {
+	if err := h.reloadGatewayAfterConfigSave(t.Context(), cfg); err != nil {
 		t.Fatalf("reloadGatewayAfterConfigSave() error = %v", err)
 	}
 
@@ -186,9 +155,9 @@ func TestReloadGatewayAfterConfigSaveUpdatesBootSignature(t *testing.T) {
 func TestReloadGatewayAfterConfigSaveReportsReloadFailure(t *testing.T) {
 	resetGatewayTestState(t)
 
-	fake, server := newFakeGatewayReloadServer(t, "gateway-token")
+	fake := newFakeGatewayReloadServer(t, "gateway-token")
 	fake.setLastError("provider creation failed")
-	attachFakeGateway(t, server, "gateway-token")
+	attachFakeGateway(t, "gateway-token")
 
 	cfg := config.DefaultConfig()
 	gateway.mu.Lock()
@@ -196,7 +165,7 @@ func TestReloadGatewayAfterConfigSaveReportsReloadFailure(t *testing.T) {
 	gateway.mu.Unlock()
 
 	h := NewHandler(filepath.Join(t.TempDir(), "config.json"))
-	err := h.reloadGatewayAfterConfigSave(cfg)
+	err := h.reloadGatewayAfterConfigSave(t.Context(), cfg)
 	if err == nil {
 		t.Fatal("reloadGatewayAfterConfigSave() = nil, want reload failure")
 	}
@@ -215,11 +184,11 @@ func TestReloadGatewayAfterConfigSaveReportsReloadFailure(t *testing.T) {
 func TestReloadGatewayAfterConfigSaveSkipsStoppedGateway(t *testing.T) {
 	resetGatewayTestState(t)
 
-	fake, _ := newFakeGatewayReloadServer(t, "gateway-token")
+	fake := newFakeGatewayReloadServer(t, "gateway-token")
 
 	cfg := config.DefaultConfig()
 	h := NewHandler(filepath.Join(t.TempDir(), "config.json"))
-	if err := h.reloadGatewayAfterConfigSave(cfg); err != nil {
+	if err := h.reloadGatewayAfterConfigSave(t.Context(), cfg); err != nil {
 		t.Fatalf("reloadGatewayAfterConfigSave() error = %v", err)
 	}
 
@@ -234,15 +203,15 @@ func TestReloadGatewayAfterConfigSaveSkipsStoppedGateway(t *testing.T) {
 func TestReloadGatewayAfterConfigSaveTriggersReloadWhenStatusUnavailable(t *testing.T) {
 	resetGatewayTestState(t)
 
-	fake, server := newFakeGatewayReloadServer(t, "gateway-token")
+	fake := newFakeGatewayReloadServer(t, "gateway-token")
 	fake.mu.Lock()
 	fake.disableStatus = true
 	fake.mu.Unlock()
-	attachFakeGateway(t, server, "gateway-token")
+	attachFakeGateway(t, "gateway-token")
 
 	cfg := config.DefaultConfig()
 	h := NewHandler(filepath.Join(t.TempDir(), "config.json"))
-	err := h.reloadGatewayAfterConfigSave(cfg)
+	err := h.reloadGatewayAfterConfigSave(t.Context(), cfg)
 	if err == nil {
 		t.Fatal("reloadGatewayAfterConfigSave() = nil, want status unavailable error")
 	}
@@ -261,15 +230,15 @@ func TestReloadGatewayAfterConfigSaveTriggersReloadWhenStatusUnavailable(t *test
 func TestReloadGatewayAfterConfigSaveRetriesWhenReloadAlreadyInProgress(t *testing.T) {
 	resetGatewayTestState(t)
 
-	fake, server := newFakeGatewayReloadServer(t, "gateway-token")
+	fake := newFakeGatewayReloadServer(t, "gateway-token")
 	fake.mu.Lock()
 	fake.rejectFirstPost = true
 	fake.mu.Unlock()
-	attachFakeGateway(t, server, "gateway-token")
+	attachFakeGateway(t, "gateway-token")
 
 	cfg := config.DefaultConfig()
 	h := NewHandler(filepath.Join(t.TempDir(), "config.json"))
-	if err := h.reloadGatewayAfterConfigSave(cfg); err != nil {
+	if err := h.reloadGatewayAfterConfigSave(t.Context(), cfg); err != nil {
 		t.Fatalf("reloadGatewayAfterConfigSave() error = %v", err)
 	}
 
@@ -295,8 +264,8 @@ func TestHandleSetDefaultModelReloadsRunningGateway(t *testing.T) {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	fake, server := newFakeGatewayReloadServer(t, "gateway-token")
-	attachFakeGateway(t, server, "gateway-token")
+	fake := newFakeGatewayReloadServer(t, "gateway-token")
+	attachFakeGateway(t, "gateway-token")
 
 	gateway.mu.Lock()
 	gateway.bootConfigSignature = computeConfigSignature(cfg)
@@ -358,9 +327,9 @@ func TestHandleSetDefaultModelKeepsSaveWhenGatewayReloadFails(t *testing.T) {
 		t.Fatalf("SaveConfig() error = %v", err)
 	}
 
-	fake, server := newFakeGatewayReloadServer(t, "gateway-token")
+	fake := newFakeGatewayReloadServer(t, "gateway-token")
 	fake.setLastError("provider creation failed")
-	attachFakeGateway(t, server, "gateway-token")
+	attachFakeGateway(t, "gateway-token")
 
 	gateway.mu.Lock()
 	gateway.bootConfigSignature = computeConfigSignature(cfg)
@@ -406,11 +375,11 @@ func TestHandleSetDefaultModelKeepsSaveWhenGatewayReloadFails(t *testing.T) {
 func TestReloadGatewayAfterConfigSaveWaitTimeout(t *testing.T) {
 	resetGatewayTestState(t)
 
-	fake, server := newFakeGatewayReloadServer(t, "gateway-token")
+	fake := newFakeGatewayReloadServer(t, "gateway-token")
 	fake.mu.Lock()
 	fake.inProgress = true
 	fake.mu.Unlock()
-	attachFakeGateway(t, server, "gateway-token")
+	attachFakeGateway(t, "gateway-token")
 
 	originalWait := gatewayReloadWaitTimeout
 	originalPoll := gatewayReloadPollInterval
@@ -423,7 +392,7 @@ func TestReloadGatewayAfterConfigSaveWaitTimeout(t *testing.T) {
 
 	cfg := config.DefaultConfig()
 	h := NewHandler(filepath.Join(t.TempDir(), "config.json"))
-	err := h.reloadGatewayAfterConfigSave(cfg)
+	err := h.reloadGatewayAfterConfigSave(t.Context(), cfg)
 	if err == nil {
 		t.Fatal("reloadGatewayAfterConfigSave() = nil, want timeout")
 	}

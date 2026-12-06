@@ -252,7 +252,7 @@ func (h *Handler) handleResetConfig(w http.ResponseWriter, r *http.Request) {
 	logger.Infof("configuration reset to factory defaults")
 
 	// Restart gateway if running
-	status := h.gatewayStatusData()
+	status := h.gatewayStatusData(r.Context())
 	gatewayStatus, _ := status["gateway_status"].(string)
 	if gatewayStatus == "running" {
 		if _, err := h.RestartGateway(); err != nil {

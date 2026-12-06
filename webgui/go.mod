@@ -5,7 +5,8 @@ go 1.27.4
 tool github.com/sipeed/picoclaw/cmd/picoclaw
 
 require (
-	github.com/sipeed/picoclaw v0.5.8-0.20261205095521-3d6142cf89d1
+	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
+	github.com/sipeed/picoclaw v0.5.8-0.20261206070500-58826d5281ca
 	github.com/stretchr/testify v1.12.1
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/crypto v0.59.0
@@ -21,6 +22,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 // indirect
 	github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 // indirect
+	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/SevereCloud/vksdk/v3 v3.3.1 // indirect
 	github.com/adhocore/gronx v1.20.14 // indirect
 	github.com/atc0005/go-teams-notify/v2 v2.14.0 // indirect
@@ -78,7 +80,6 @@ require (
 	github.com/gomarkdown/markdown v0.0.0-20261022144421-6c848fa1b723 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 // indirect
 	github.com/h2non/filetype v1.1.3 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/kagisearch/kagi-openapi-golang v0.0.0-20260526215348-96575e864d62 // indirect
@@ -154,7 +155,7 @@ require (
 	mvdan.cc/sh/v3 v3.14.1 // indirect
 )
 
-replace github.com/sipeed/picoclaw => github.com/sky5454/picoclaw_afj v0.5.8-0.20261205095521-3d6142cf89d1
+replace github.com/sipeed/picoclaw => github.com/sky5454/picoclaw_afj v0.5.8-0.20261206070500-58826d5281ca
 
 // The engine fork uses these two protocol fixes. Go applies replacements only from the main module.
 replace github.com/bwmarrin/discordgo => github.com/yeongaori/discordgo-fork v0.0.0-20260929102729-a10ba9c7ec13

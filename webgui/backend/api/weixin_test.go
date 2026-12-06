@@ -70,6 +70,8 @@ func TestWeixinFlowUsesIPCAndKeepsContinuationPrivate(t *testing.T) {
 				return
 			}
 			switch request.Action {
+			case "info":
+				_, _ = w.Write([]byte(`{"status":"ok","adapter":{"id":"weixin-ilink","abi":1,"token":"private-qr"},"state":{"key":"private-qr"}}`))
 			case "start":
 				_ = json.NewEncoder(w).Encode(weixinCoreReply{
 					Status: weixinStatusWait, QRContent: "fixture-display",
@@ -106,6 +108,12 @@ func TestWeixinFlowUsesIPCAndKeepsContinuationPrivate(t *testing.T) {
 
 	mux := http.NewServeMux()
 	h.registerWeixinRoutes(mux)
+	info := httptest.NewRecorder()
+	mux.ServeHTTP(info, httptest.NewRequest(http.MethodGet, "/api/weixin/adapter", nil))
+	if info.Code != http.StatusOK || info.Header().Get("Cache-Control") != "no-store" ||
+		strings.TrimSpace(info.Body.String()) != `{"id":"weixin-ilink","abi":1}` {
+		t.Fatal("adapter response should expose only the driver ID and ABI")
+	}
 	call := func(method, path string) weixinFlowResponse {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest(method, path, nil))

@@ -15,6 +15,17 @@ For LINE, point the callback URL at the WebGUI dashboard address and keep the co
 | `desktopbridge/` | Native file dialogs and one-use file transfers for the trusted desktop window |
 | `frontend/` | Vue 3 and Arco workbench hosting the existing React chat and administration pages. The desktop executable embeds the Vite build |
 
+## First conversation
+
+1. After launching the installed app, create a dashboard password. Use the same dashboard password to sign in from the browser at [127.0.0.1:18800](http://127.0.0.1:18800/).
+2. In **Models → Add Model**, choose the provider, enter a **Model Alias** and **Model ID**, and set the endpoint's base URL or credentials as required. Select **Default Model** to use it when you save. For an existing OpenAI-compatible service, use its base URL ending in `/v1` and the model ID advertised by that service.
+3. Open **Workspace → New Chat**. The composer shows the selected model. The left sidebar lists **Project history** and **Archived chats**. Use the toolbar’s **Language** menu to switch the interface language.
+
+![English workbench with project history, a final reply, and tool activity in Session Overview](../docs/screenshots/desktop-workspace-en.png)
+
+The **Reasoning · Tool calls** section expands when the backend supplies those records. Tool inputs and results appear in the execution record when available. The final reply appears below it. Open **Session Overview** on the right to find files referenced by tools, agent activity, and recent tool calls. The screenshots use a demonstration session and configuration.
+
+
 ## Build and run on Windows
 
 The build script supports Windows x64 and ARM64. Install Git, Go 1.27.4 or newer, and Node.js with Corepack. The desktop window requires the Microsoft Edge WebView2 Runtime. The Go module pins Wails v3. Supported Node.js versions and the pinned pnpm version appear in [package.json](frontend/package.json).
@@ -76,9 +87,9 @@ New Go hosts import `github.com/sky5454/picoclaw_skygui/webgui/backend`. The ori
 
 ## Local workbench shell
 
-Enable local command execution on the configuration page (`/config`). It defaults to off and applies to the desktop window and authenticated browsers connecting directly to the loopback dashboard. Saving reloads the policy. Remote channels have a separate `allow_remote` setting. Existing command approval and workspace restrictions still apply. Use the backend address to verify local permissions, since the Vite development server forwards requests through a proxy.
+In **General → Config**, set **Workspace Directory** and enable **Restrict to Workspace** for the project. Under **Run Commands**, **Allow Commands** is the master switch. **Allow Local Workbench Commands** is off by default and applies to the desktop window and authenticated browsers connecting directly to the loopback dashboard. **Allow Remote Commands** (`allow_remote`) controls remote sessions separately, including messaging channels. Save the configuration and follow any prompt to restart the gateway. Workspace restrictions and command approval rules continue to apply. Use the backend address to verify local permissions, since the Vite development server forwards requests through a proxy.
 
-![Local command execution enabled for the workbench with remote access disabled, using demo settings](../docs/screenshots/local-exec-settings.png)
+![Local command execution enabled for the workbench with remote access disabled, using demo settings](../docs/screenshots/local-exec-settings-en.png)
 
 On Windows, silent startup opens the tray at sign-in. Lightweight mode releases the WebView after the configured delay when the window is closed. The gateway keeps running, and opening the workbench from the tray creates the window again.
 

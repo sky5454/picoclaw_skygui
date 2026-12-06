@@ -130,7 +130,7 @@ func ClearLauncherDashboardSessionCookie(w http.ResponseWriter, r *http.Request,
 }
 
 // LauncherDashboardAuth requires a valid session cookie before calling next.
-// Public paths are login/setup pages and /api/auth/* handlers.
+// Public paths include login/setup pages, their frontend assets, and /api/auth/* handlers.
 func LauncherDashboardAuth(cfg LauncherDashboardAuthConfig, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := canonicalAuthPath(r.URL.Path)
@@ -279,7 +279,8 @@ func isPublicLauncherDashboardStatic(method, p string) bool {
 		return true
 	}
 	switch p {
-	case "/favicon.ico", "/favicon.svg", "/favicon-96x96.png",
+	case "/picoclaw-mascot.webp", "/picoclaw-wordmark.png",
+		"/favicon.ico", "/favicon.svg", "/favicon-96x96.png",
 		"/apple-touch-icon.png", "/site.webmanifest", "/robots.txt":
 		return true
 	default:

@@ -35,6 +35,10 @@ type Options struct {
 	Debug  bool
 	// LocalAutoLogin enables a short-lived login grant for a local, user-opened view.
 	LocalAutoLogin bool
+	// RequireDashboardPassword requires an initialized password store before serving HTTP.
+	RequireDashboardPassword bool
+	// DashboardPasswordFile supplies a single password for a new store in required-password mode.
+	DashboardPasswordFile string
 	// Frontend contains index.html and its assets. Nil serves only the API and proxy.
 	Frontend fs.FS
 	// DesktopTransfers serves one-use file selections from the native window, behind dashboard auth.
@@ -174,7 +178,14 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 	}
 	var grant *middleware.LauncherDashboardLocalAutoLogin
 	var setup bool
-	if passwordStore != nil {
+	if opts.RequireDashboardPassword {
+		if storeErr != nil {
+			return nil, fmt.Errorf("open required dashboard password store: %w", storeErr)
+		}
+		if err := initializeDashboardPassword(context.Background(), passwordStore, opts.DashboardPasswordFile); err != nil {
+			return nil, err
+		}
+	} else if passwordStore != nil {
 		initialized, initErr := passwordStore.IsInitialized(context.Background())
 		if initErr != nil {
 			logger.ErrorC("web", fmt.Sprintf("Read dashboard password state: %v", initErr))
@@ -189,9 +200,10 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 	}
 	mux := http.NewServeMux()
 	api.RegisterLauncherAuthRoutes(mux, api.LauncherAuthRouteOpts{
-		SessionCookie: cookie,
-		PasswordStore: passwordStore,
-		StoreError:    storeErr,
+		SessionCookie:       cookie,
+		PasswordStore:       passwordStore,
+		StoreError:          storeErr,
+		DisableInitialSetup: opts.RequireDashboardPassword,
 	})
 	h := api.NewHandler(configPath)
 	h.SetDebug(opts.Debug)

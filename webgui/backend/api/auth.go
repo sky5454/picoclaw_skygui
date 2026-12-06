@@ -31,6 +31,8 @@ type LauncherAuthRouteOpts struct {
 	// non-nil and PasswordStore is nil, auth endpoints fail closed with a
 	// recovery message.
 	StoreError error
+	// DisableInitialSetup requires password provisioning outside the HTTP setup route.
+	DisableInitialSetup bool
 }
 
 type launcherAuthLoginBody struct {
@@ -54,11 +56,12 @@ func RegisterLauncherAuthRoutes(mux *http.ServeMux, opts LauncherAuthRouteOpts) 
 		secure = middleware.DefaultLauncherDashboardSecureCookie
 	}
 	h := &launcherAuthHandlers{
-		sessionCookie: opts.SessionCookie,
-		secureCookie:  secure,
-		store:         opts.PasswordStore,
-		storeErr:      opts.StoreError,
-		loginLimit:    newLoginRateLimiter(),
+		sessionCookie:       opts.SessionCookie,
+		secureCookie:        secure,
+		store:               opts.PasswordStore,
+		storeErr:            opts.StoreError,
+		loginLimit:          newLoginRateLimiter(),
+		disableInitialSetup: opts.DisableInitialSetup,
 	}
 	mux.HandleFunc("POST /api/auth/login", h.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", h.handleLogout)
@@ -67,11 +70,12 @@ func RegisterLauncherAuthRoutes(mux *http.ServeMux, opts LauncherAuthRouteOpts) 
 }
 
 type launcherAuthHandlers struct {
-	sessionCookie string
-	secureCookie  func(*http.Request) bool
-	store         PasswordStore
-	storeErr      error // set when the store failed to open; drives recovery messages
-	loginLimit    *loginRateLimiter
+	sessionCookie       string
+	secureCookie        func(*http.Request) bool
+	store               PasswordStore
+	storeErr            error // set when the store failed to open; drives recovery messages
+	loginLimit          *loginRateLimiter
+	disableInitialSetup bool
 }
 
 // isStoreInitialized safely queries the store.
@@ -247,8 +251,8 @@ func (h *launcherAuthHandlers) handleStatus(w http.ResponseWriter, r *http.Reque
 // handleSetup sets or changes the dashboard password.
 //
 // Rules:
-//   - If the store has no password yet, anyone who can reach the setup endpoint
-//     may initialize the password.
+//   - If the store has no password yet and HTTP setup is enabled, anyone who
+//     can reach the setup endpoint may initialize the password.
 //   - If a password is already set, the caller must hold a valid session cookie.
 func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -287,6 +291,10 @@ func (h *launcherAuthHandlers) handleSetup(w http.ResponseWriter, r *http.Reques
 			_, _ = w.Write([]byte(`{"error":"must be authenticated to change password"}`))
 			return
 		}
+	} else if h.disableInitialSetup {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"dashboard password must be provisioned before startup"}`))
+		return
 	}
 
 	var body launcherAuthSetupBody

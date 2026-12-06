@@ -1,316 +1,161 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
-)
+	"sync"
 
-const (
-	autoStartEntryName = "PicoClawLauncher"
-	launchAgentLabel   = "io.picoclaw.launcher"
+	"github.com/sky5454/picoclaw_skygui/webgui/core/startupprefs"
 )
 
 type autoStartRequest struct {
-	Enabled bool `json:"enabled"`
+	Enabled *bool `json:"enabled"`
+	Silent  *bool `json:"silent"`
 }
 
 type autoStartResponse struct {
-	Enabled   bool   `json:"enabled"`
-	Supported bool   `json:"supported"`
-	Platform  string `json:"platform"`
-	Message   string `json:"message,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	Silent      bool   `json:"silent"`
+	Supported   bool   `json:"supported"`
+	Platform    string `json:"platform"`
+	NeedsUpdate bool   `json:"needs_update"`
 }
 
-var errAutoStartUnsupported = errors.New("autostart is not supported on this platform")
+// An empty entry represents missing OS registration. Login registration is shared
+// by all profiles of this OS user. A user must explicitly save to update it.
+type loginEntry struct {
+	read   func() (string, error)
+	write  func(string) error
+	format func(string, []string) string
+}
+
+var autoStartMu sync.Mutex
 
 func (h *Handler) registerStartupRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/system/autostart", h.handleGetAutoStart)
-	mux.HandleFunc("PUT /api/system/autostart", h.handleSetAutoStart)
+	h.registerStartupRoutesWithEntry(mux, platformLoginEntry)
 }
 
-func (h *Handler) handleGetAutoStart(w http.ResponseWriter, r *http.Request) {
-	enabled, supported, message, err := h.getAutoStartStatus()
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to read startup setting: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(autoStartResponse{
-		Enabled:   enabled,
-		Supported: supported,
-		Platform:  runtime.GOOS,
-		Message:   message,
-	})
+func (h *Handler) registerStartupRoutesWithEntry(mux *http.ServeMux, resolve func() (loginEntry, error)) {
+	mux.HandleFunc("GET /api/system/autostart", h.autoStartHandler(resolve, false))
+	mux.HandleFunc("PUT /api/system/autostart", h.autoStartHandler(resolve, true))
 }
 
-func (h *Handler) handleSetAutoStart(w http.ResponseWriter, r *http.Request) {
-	var req autoStartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
-		return
-	}
+func (h *Handler) autoStartHandler(resolve func() (loginEntry, error), update bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req autoStartRequest
+		if update {
+			decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&req); err != nil ||
+				decoder.Decode(new(any)) != io.EOF || (req.Enabled == nil && req.Silent == nil) {
+				writeAutoStartError(w, http.StatusBadRequest, "Expected a JSON object with enabled or silent")
+				return
+			}
+		}
 
-	if err := h.setAutoStart(req.Enabled); err != nil {
-		if errors.Is(err, errAutoStartUnsupported) {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		entry, err := resolve()
+		if err != nil {
+			writeAutoStartError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		http.Error(w, fmt.Sprintf("Failed to update startup setting: %v", err), http.StatusInternalServerError)
-		return
+		if update && entry.read == nil {
+			writeAutoStartError(w, http.StatusBadRequest, "Launch at login is not supported on this platform")
+			return
+		}
+		autoStartMu.Lock()
+		defer autoStartMu.Unlock()
+		status, err := h.applyAutoStart(entry, req)
+		if err != nil {
+			writeAutoStartError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, status)
 	}
+}
 
-	enabled, supported, message, err := h.getAutoStartStatus()
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to verify startup setting: %v", err), http.StatusInternalServerError)
-		return
-	}
-
+func writeAutoStartError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(autoStartResponse{
-		Enabled:   enabled,
-		Supported: supported,
-		Platform:  runtime.GOOS,
-		Message:   message,
-	})
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+func (h *Handler) applyAutoStart(entry loginEntry, req autoStartRequest) (autoStartResponse, error) {
+	status := autoStartResponse{Platform: runtime.GOOS, Silent: startupprefs.DefaultSilent, Supported: entry.read != nil}
+	if !status.Supported {
+		return status, nil
+	}
+	current, err := entry.read()
+	if err != nil {
+		return status, fmt.Errorf("read PicoClaw login entry: %w", err)
+	}
+	status.Enabled = current != ""
+	status.Silent, err = startupprefs.LoadSilent(h.gatewayHome)
+	if err != nil {
+		return status, fmt.Errorf("read PicoClaw startup preference: %w", err)
+	}
+	enabled := status.Enabled
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	var desired string
+	if enabled {
+		executable, args, err := h.resolveLaunchCommand()
+		if err != nil {
+			return status, err
+		}
+		desired = entry.format(executable, args)
+	}
+	if req.Enabled == nil && req.Silent == nil {
+		status.NeedsUpdate = status.Enabled && current != desired
+		return status, nil
+	}
+
+	silentChanged := req.Silent != nil && *req.Silent != status.Silent
+	if silentChanged {
+		if err := startupprefs.SaveSilent(h.gatewayHome, *req.Silent); err != nil {
+			return status, fmt.Errorf("save PicoClaw startup preference: %w", err)
+		}
+	}
+	if current != desired {
+		if err := entry.write(desired); err != nil {
+			if silentChanged {
+				err = errors.Join(err, startupprefs.SaveSilent(h.gatewayHome, status.Silent))
+			}
+			return status, fmt.Errorf("update PicoClaw login entry: %w", err)
+		}
+	}
+	status.Enabled = enabled
+	if silentChanged {
+		status.Silent = *req.Silent
+	}
+	return status, nil
 }
 
 func (h *Handler) resolveLaunchCommand() (string, []string, error) {
-	exePath, err := os.Executable()
+	executable, err := os.Executable()
 	if err != nil {
-		return "", nil, err
+		return "", nil, fmt.Errorf("resolve PicoClaw executable: %w", err)
 	}
-
-	args := []string{"-no-browser"}
+	home, err := filepath.Abs(h.gatewayHome)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve PicoClaw data directory: %w", err)
+	}
+	args := []string{"-login", "-home", home}
 	if h.debug {
 		args = append(args, "-d")
 	}
 	if h.configPath != "" {
-		args = append(args, h.configPath)
-	}
-
-	return exePath, args, nil
-}
-
-func (h *Handler) getAutoStartStatus() (enabled bool, supported bool, message string, err error) {
-	switch runtime.GOOS {
-	case "darwin":
-		exists, err := fileExists(macLaunchAgentPath())
-		return exists, true, "Changes apply on next login.", err
-	case "linux":
-		exists, err := fileExists(linuxAutoStartPath())
-		return exists, true, "Changes apply on next login.", err
-	case "windows":
-		exists, err := windowsRunKeyExists()
-		return exists, true, "Changes apply on next login.", err
-	default:
-		return false, false, "Current platform does not support launch at login.", nil
-	}
-}
-
-func (h *Handler) setAutoStart(enabled bool) error {
-	exePath, args, err := h.resolveLaunchCommand()
-	if err != nil {
-		return err
-	}
-
-	switch runtime.GOOS {
-	case "darwin":
-		return setDarwinAutoStart(enabled, exePath, args)
-	case "linux":
-		return setLinuxAutoStart(enabled, exePath, args)
-	case "windows":
-		return setWindowsAutoStart(enabled, exePath, args)
-	default:
-		return errAutoStartUnsupported
-	}
-}
-
-func fileExists(path string) (bool, error) {
-	_, err := os.Stat(path)
-	if err == nil {
-		return true, nil
-	}
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	return false, err
-}
-
-func macLaunchAgentPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "LaunchAgents", launchAgentLabel+".plist")
-}
-
-func setDarwinAutoStart(enabled bool, exePath string, args []string) error {
-	plistPath := macLaunchAgentPath()
-	if enabled {
-		if err := os.MkdirAll(filepath.Dir(plistPath), 0o755); err != nil {
-			return err
+		configPath, err := filepath.Abs(h.configPath)
+		if err != nil {
+			return "", nil, fmt.Errorf("resolve PicoClaw configuration: %w", err)
 		}
-		content := buildDarwinPlist(exePath, args)
-		return os.WriteFile(plistPath, []byte(content), 0o644)
+		args = append(args, "--", configPath)
 	}
-
-	if err := os.Remove(plistPath); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
-}
-
-func xmlEscape(s string) string {
-	var b bytes.Buffer
-	for _, r := range s {
-		switch r {
-		case '&':
-			b.WriteString("&amp;")
-		case '<':
-			b.WriteString("&lt;")
-		case '>':
-			b.WriteString("&gt;")
-		case '"':
-			b.WriteString("&quot;")
-		case '\'':
-			b.WriteString("&apos;")
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-func buildDarwinPlist(exePath string, args []string) string {
-	programArgs := make([]string, 0, len(args)+1)
-	programArgs = append(programArgs, exePath)
-	programArgs = append(programArgs, args...)
-
-	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
-	b.WriteString(
-		`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n",
-	)
-	b.WriteString(`<plist version="1.0">` + "\n")
-	b.WriteString(`<dict>` + "\n")
-	b.WriteString(`  <key>Label</key>` + "\n")
-	b.WriteString(`  <string>` + launchAgentLabel + `</string>` + "\n")
-	b.WriteString(`  <key>ProgramArguments</key>` + "\n")
-	b.WriteString(`  <array>` + "\n")
-	for _, arg := range programArgs {
-		b.WriteString(`    <string>` + xmlEscape(arg) + `</string>` + "\n")
-	}
-	b.WriteString(`  </array>` + "\n")
-	b.WriteString(`  <key>RunAtLoad</key>` + "\n")
-	b.WriteString(`  <true/>` + "\n")
-	b.WriteString(`  <key>ProcessType</key>` + "\n")
-	b.WriteString(`  <string>Background</string>` + "\n")
-	b.WriteString(`</dict>` + "\n")
-	b.WriteString(`</plist>` + "\n")
-	return b.String()
-}
-
-func linuxAutoStartPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "autostart", "picoclaw-web.desktop")
-}
-
-func shellQuote(s string) string {
-	if s == "" {
-		return "''"
-	}
-	if !strings.ContainsAny(s, " \t\n'\"\\$`") {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
-}
-
-func buildLinuxExecLine(exePath string, args []string) string {
-	parts := make([]string, 0, len(args)+1)
-	parts = append(parts, shellQuote(exePath))
-	for _, arg := range args {
-		parts = append(parts, shellQuote(arg))
-	}
-	return strings.Join(parts, " ")
-}
-
-func setLinuxAutoStart(enabled bool, exePath string, args []string) error {
-	desktopPath := linuxAutoStartPath()
-	if enabled {
-		if err := os.MkdirAll(filepath.Dir(desktopPath), 0o755); err != nil {
-			return err
-		}
-		content := strings.Join([]string{
-			"[Desktop Entry]",
-			"Type=Application",
-			"Version=1.0",
-			"Name=PicoClaw Web",
-			"Comment=Start PicoClaw Web on login",
-			"Exec=" + buildLinuxExecLine(exePath, args),
-			"Terminal=false",
-			"X-GNOME-Autostart-enabled=true",
-			"NoDisplay=true",
-			"",
-		}, "\n")
-		return os.WriteFile(desktopPath, []byte(content), 0o644)
-	}
-
-	if err := os.Remove(desktopPath); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
-}
-
-func windowsCommandLine(exePath string, args []string) string {
-	parts := make([]string, 0, len(args)+1)
-	parts = append(parts, fmt.Sprintf("%q", exePath))
-	for _, arg := range args {
-		parts = append(parts, fmt.Sprintf("%q", arg))
-	}
-	return strings.Join(parts, " ")
-}
-
-func windowsRunKeyExists() (bool, error) {
-	cmd := launcherExecCommand(
-		"reg", "query",
-		`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`,
-		"/v", autoStartEntryName,
-	)
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
-}
-
-func setWindowsAutoStart(enabled bool, exePath string, args []string) error {
-	key := `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-	if enabled {
-		commandLine := windowsCommandLine(exePath, args)
-		cmd := launcherExecCommand(
-			"reg", "add", key,
-			"/v", autoStartEntryName,
-			"/t", "REG_SZ", "/d", commandLine, "/f",
-		)
-		return cmd.Run()
-	}
-
-	cmd := launcherExecCommand("reg", "delete", key, "/v", autoStartEntryName, "/f")
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return nil
-		}
-		return err
-	}
-	return nil
+	return executable, args, nil
 }

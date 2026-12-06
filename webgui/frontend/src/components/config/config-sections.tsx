@@ -1088,7 +1088,13 @@ interface DevicesSectionProps {
   autoStartEnabled: boolean
   autoStartHint: string
   autoStartDisabled: boolean
+  autoStartSilent: boolean
+  autoStartFeedback: string
+  autoStartUpdateAvailable: boolean
+  autoStartUpdateRequested: boolean
   onAutoStartChange: (checked: boolean) => void
+  onAutoStartSilentChange: (checked: boolean) => void
+  onAutoStartUpdateChange: (checked: boolean) => void
 }
 
 export function DevicesSection({
@@ -1097,7 +1103,13 @@ export function DevicesSection({
   autoStartEnabled,
   autoStartHint,
   autoStartDisabled,
+  autoStartSilent,
+  autoStartFeedback,
+  autoStartUpdateAvailable,
+  autoStartUpdateRequested,
   onAutoStartChange,
+  onAutoStartSilentChange,
+  onAutoStartUpdateChange,
 }: DevicesSectionProps) {
   const { t } = useTranslation()
 
@@ -1126,7 +1138,39 @@ export function DevicesSection({
         checked={autoStartEnabled}
         disabled={autoStartDisabled}
         onCheckedChange={onAutoStartChange}
+      >
+        {autoStartUpdateAvailable && (
+          <Button
+            type="button"
+            variant={autoStartUpdateRequested ? "secondary" : "outline"}
+            size="sm"
+            disabled={autoStartDisabled}
+            aria-pressed={autoStartUpdateRequested}
+            className="h-auto min-h-8 whitespace-normal"
+            onClick={() => onAutoStartUpdateChange(!autoStartUpdateRequested)}
+          >
+            {t("pages.config.autostart_update_entry")}
+          </Button>
+        )}
+      </SwitchCardField>
+
+      <SwitchCardField
+        label={t("pages.config.silent_start_label")}
+        hint={t("pages.config.silent_start_hint")}
+        layout="setting-row"
+        checked={autoStartSilent}
+        disabled={autoStartDisabled}
+        onCheckedChange={onAutoStartSilentChange}
       />
+
+      <div
+        role="status"
+        className={
+          autoStartFeedback ? "text-destructive py-3 text-sm" : "sr-only"
+        }
+      >
+        {autoStartFeedback}
+      </div>
     </ConfigSectionCard>
   )
 }

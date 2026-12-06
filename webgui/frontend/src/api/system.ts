@@ -1,10 +1,14 @@
 import { launcherFetch } from "@/api/http"
 
-export interface AutoStartStatus {
+export interface AutoStartSettings {
   enabled: boolean
+  silent: boolean
+}
+
+export interface AutoStartStatus extends AutoStartSettings {
   supported: boolean
   platform: string
-  message?: string
+  needs_update: boolean
 }
 
 export interface LauncherConfig {
@@ -48,13 +52,13 @@ export async function getAutoStartStatus(): Promise<AutoStartStatus> {
   return request<AutoStartStatus>("/api/system/autostart")
 }
 
-export async function setAutoStartEnabled(
-  enabled: boolean,
+export async function setAutoStartSettings(
+  settings: Partial<AutoStartSettings>,
 ): Promise<AutoStartStatus> {
   return request<AutoStartStatus>("/api/system/autostart", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ enabled }),
+    body: JSON.stringify(settings),
   })
 }
 

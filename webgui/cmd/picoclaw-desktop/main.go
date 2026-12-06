@@ -16,6 +16,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/updater"
 	"github.com/sky5454/picoclaw_skygui/webgui/core"
+	"github.com/sky5454/picoclaw_skygui/webgui/core/startupprefs"
 	"github.com/sky5454/picoclaw_skygui/webgui/core/utils"
 	"github.com/sky5454/picoclaw_skygui/webgui/frontend"
 )
@@ -26,6 +27,7 @@ type commandOptions struct {
 	core        core.Options
 	console     bool
 	startHidden bool
+	home        string
 	language    string
 }
 
@@ -38,6 +40,11 @@ func main() {
 	opts, err := parseCommandOptions(os.Args[1:], os.Stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return
+	}
+	if err == nil {
+		if opts.home != "" {
+			err = os.Setenv(config.EnvHome, opts.home)
+		}
 	}
 	if err == nil {
 		if opts.console {
@@ -101,6 +108,8 @@ func parseCommandOptions(args []string, output io.Writer) (commandOptions, error
 	port := flags.Int("port", 18800, "Dashboard port override")
 	host := flags.String("host", "", "Dashboard bind host override")
 	public := flags.Bool("public", false, "Listen on all interfaces unless -host is set")
+	login := flags.Bool("login", false, "Apply the saved behavior for launch at login")
+	flags.StringVar(&opts.home, "home", "", "PicoClaw data directory override")
 	flags.BoolVar(&opts.startHidden, "start-hidden", false, "Start in the system tray (with -console, keep the browser closed)")
 	flags.BoolVar(&opts.startHidden, "no-browser", false, "Alias for -start-hidden")
 	flags.BoolVar(&opts.console, "console", false, "Run the web dashboard without the native window or system tray")
@@ -113,6 +122,7 @@ func parseCommandOptions(args []string, output io.Writer) (commandOptions, error
 	if flags.NArg() > 1 {
 		return opts, errors.New("expected at most one configuration file")
 	}
+	hiddenExplicit := false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "port":
@@ -121,11 +131,32 @@ func parseCommandOptions(args []string, output io.Writer) (commandOptions, error
 			opts.core.Host = host
 		case "public":
 			opts.core.Public = public
+		case "start-hidden", "no-browser":
+			hiddenExplicit = true
 		}
 	})
-	opts.core.ConfigPath = utils.GetDefaultConfigPath()
+	effectiveHome := utils.GetPicoclawHome()
+	if opts.home != "" {
+		absoluteHome, err := filepath.Abs(opts.home)
+		if err != nil {
+			return opts, fmt.Errorf("resolve PicoClaw data directory: %w", err)
+		}
+		opts.home = absoluteHome
+		effectiveHome = absoluteHome
+	}
+	opts.core.ConfigPath = os.Getenv(config.EnvConfig)
+	if opts.core.ConfigPath == "" {
+		opts.core.ConfigPath = filepath.Join(effectiveHome, "config.json")
+	}
 	if flags.NArg() == 1 {
 		opts.core.ConfigPath = flags.Arg(0)
+	}
+	if *login && !hiddenExplicit {
+		silent, err := startupprefs.LoadSilent(effectiveHome)
+		if err != nil {
+			logger.Warnf("Cannot load desktop startup preference, using silent startup: %v", err)
+		}
+		opts.startHidden = silent
 	}
 	opts.core.LocalAutoLogin = !opts.startHidden
 	opts.core.UpdateSelf = updateDesktop

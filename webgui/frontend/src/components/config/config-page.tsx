@@ -10,10 +10,11 @@ import { launcherFetch } from "@/api/http"
 import { postLauncherDashboardSetup } from "@/api/launcher-auth"
 import { getModels } from "@/api/models"
 import {
+  type AutoStartSettings,
   getAutoStartStatus,
   getLauncherConfig,
   getSystemVersionInfo,
-  setAutoStartEnabled as updateAutoStartEnabled,
+  setAutoStartSettings,
   setLauncherConfig as updateLauncherConfig,
 } from "@/api/system"
 import { ConfigChangeNotice } from "@/components/config-change-notice"
@@ -92,8 +93,11 @@ export function ConfigPage() {
     useState<LauncherForm>(EMPTY_LAUNCHER_FORM)
   const [launcherBaseline, setLauncherBaseline] =
     useState<LauncherForm>(EMPTY_LAUNCHER_FORM)
-  const [autoStartEnabled, setAutoStartEnabled] = useState(false)
-  const [autoStartBaseline, setAutoStartBaseline] = useState(false)
+  const [autoStartDraft, setAutoStartDraft] = useState<
+    Partial<AutoStartSettings>
+  >({})
+  const [updateLoginEntry, setUpdateLoginEntry] = useState(false)
+  const [autoStartSaveError, setAutoStartSaveError] = useState("")
   const [saving, setSaving] = useState(false)
   const [showFactoryResetDialog, setShowFactoryResetDialog] = useState(false)
 
@@ -170,12 +174,6 @@ export function ConfigPage() {
     setLauncherBaseline(parsed)
   }, [launcherConfig])
 
-  useEffect(() => {
-    if (!autoStartStatus) return
-    setAutoStartEnabled(autoStartStatus.enabled)
-    setAutoStartBaseline(autoStartStatus.enabled)
-  }, [autoStartStatus])
-
   const primaryModelName = (modelsData?.default_model ?? "").trim()
   const auxiliaryModelNames = Array.from(
     new Set(
@@ -199,15 +197,42 @@ export function ConfigPage() {
     launcherForm.dashboardPassword.trim() !== "" ||
     launcherForm.dashboardPasswordConfirm.trim() !== ""
   const launcherDirty = launcherSettingsDirty || launcherPasswordDirty
-  const autoStartDirty = autoStartEnabled !== autoStartBaseline
+  const autoStartEnabled =
+    autoStartDraft.enabled ?? autoStartStatus?.enabled ?? false
+  const autoStartSilent =
+    autoStartDraft.silent ?? autoStartStatus?.silent ?? true
+  const autoStartPatch: Partial<AutoStartSettings> = {}
+  if (autoStartStatus) {
+    if (
+      autoStartEnabled !== autoStartStatus.enabled ||
+      (autoStartEnabled && updateLoginEntry)
+    ) {
+      autoStartPatch.enabled = autoStartEnabled
+    }
+    if (autoStartSilent !== autoStartStatus.silent) {
+      autoStartPatch.silent = autoStartSilent
+    }
+  }
+  const autoStartDirty = Object.keys(autoStartPatch).length > 0
   const isDirty = configDirty || launcherDirty || autoStartDirty
 
-  const autoStartSupported = autoStartStatus?.supported !== false
-  const autoStartHint = autoStartError
+  const autoStartSupported = autoStartStatus?.supported === true
+  const autoStartHint = isAutoStartLoading
+    ? t("pages.config.autostart_loading")
+    : t("pages.config.autostart_hint")
+  const autoStartFeedback = autoStartError
     ? t("pages.config.autostart_load_error")
-    : !autoStartSupported
+    : !isAutoStartLoading && !autoStartSupported
       ? t("pages.config.autostart_unsupported")
-      : t("pages.config.autostart_hint")
+      : autoStartSaveError
+
+  const updateAutoStartField = (
+    key: keyof AutoStartSettings,
+    value: boolean,
+  ) => {
+    setAutoStartSaveError("")
+    setAutoStartDraft((previous) => ({ ...previous, [key]: value }))
+  }
 
   const updateField = <K extends keyof CoreConfigForm>(
     key: K,
@@ -233,7 +258,9 @@ export function ConfigPage() {
   const handleReset = () => {
     setForm(baseline)
     setLauncherForm(launcherBaseline)
-    setAutoStartEnabled(autoStartBaseline)
+    setAutoStartDraft({})
+    setUpdateLoginEntry(false)
+    setAutoStartSaveError("")
     toast.info(t("pages.config.reset_success"))
   }
 
@@ -475,10 +502,22 @@ export function ConfigPage() {
         if (!autoStartSupported) {
           throw new Error(t("pages.config.autostart_unsupported"))
         }
-        const status = await updateAutoStartEnabled(autoStartEnabled)
-        setAutoStartEnabled(status.enabled)
-        setAutoStartBaseline(status.enabled)
-        queryClient.setQueryData(["system", "autostart"], status)
+        try {
+          const status = await setAutoStartSettings(autoStartPatch)
+          queryClient.setQueryData(["system", "autostart"], status)
+          setAutoStartDraft({})
+          setUpdateLoginEntry(false)
+          setAutoStartSaveError("")
+        } catch (err) {
+          setAutoStartSaveError(
+            err instanceof Error
+              ? t("pages.config.autostart_save_error_detail", {
+                  error: err.message,
+                })
+              : t("pages.config.autostart_save_error"),
+          )
+          return
+        }
       }
 
       const gateway = await refreshGatewayState({ force: true })
@@ -616,13 +655,25 @@ export function ConfigPage() {
                 onFieldChange={updateField}
                 autoStartEnabled={autoStartEnabled}
                 autoStartHint={autoStartHint}
+                autoStartSilent={autoStartSilent}
+                autoStartFeedback={autoStartFeedback}
+                autoStartUpdateAvailable={
+                  autoStartStatus?.needs_update === true && autoStartEnabled
+                }
+                autoStartUpdateRequested={updateLoginEntry}
                 autoStartDisabled={
                   isAutoStartLoading ||
                   Boolean(autoStartError) ||
                   !autoStartSupported ||
                   saving
                 }
-                onAutoStartChange={setAutoStartEnabled}
+                onAutoStartChange={(enabled) =>
+                  updateAutoStartField("enabled", enabled)
+                }
+                onAutoStartSilentChange={(silent) =>
+                  updateAutoStartField("silent", silent)
+                }
+                onAutoStartUpdateChange={setUpdateLoginEntry}
               />
 
               {!isDirty && actionButtons}

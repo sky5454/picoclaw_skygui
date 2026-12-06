@@ -195,6 +195,7 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 	})
 	h := api.NewHandler(configPath)
 	h.SetDebug(opts.Debug)
+	h.EnableGatewayAutoStart()
 	h.SetSelfUpdater(opts.UpdateSelf)
 	h.SetServerOptions(port, public, cfg.AllowedCIDRs)
 	h.SetServerAccessOptions(cfg.AllowLocalhostBypass, cfg.TrustedProxyCIDRs)
@@ -263,13 +264,7 @@ func (s *Server) serve(listeners []net.Listener) {
 			}
 		})
 	}
-	workers.Go(func() {
-		select {
-		case <-s.ctx.Done():
-		case <-time.After(time.Second):
-			s.handler.TryAutoStartGateway()
-		}
-	})
+	workers.Go(func() { s.handler.TryAutoStartGateway(s.ctx) })
 	go func() {
 		<-s.ctx.Done()
 		cause := context.Cause(s.ctx)

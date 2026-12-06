@@ -39,10 +39,15 @@ func (h *Handler) reloadGatewayAfterModelSave(ctx context.Context, cfg *config.C
 // report completion, then records the saved config as the new boot signature
 // so the dashboard no longer shows a false "restart required" banner.
 //
-// A stopped gateway is a no-op: the next start reads the saved config anyway.
+// If startup failed, a new child can read the saved config directly. The
+// caller holds h.configMu so rapid saves are applied in order.
 func (h *Handler) reloadGatewayAfterConfigSave(ctx context.Context, appliedCfg *config.Config) error {
-	pidData := h.gatewayPidForProxy(ctx)
-	if pidData == nil || pidData.Token == "" {
+	pidData := h.gatewayPIDForConfigReload(ctx)
+	if pidData == nil {
+		h.tryAutoStartGatewayLocked(ctx)
+		return nil
+	}
+	if pidData.Token == "" {
 		return nil
 	}
 
@@ -95,6 +100,38 @@ func (h *Handler) reloadGatewayAfterConfigSave(ctx context.Context, appliedCfg *
 	}
 
 	return fmt.Errorf("gateway reload did not start: another reload kept running")
+}
+
+// A save may arrive after the child loaded its original config and before it
+// exposes reload over IPC. Wait for that child so the save can still take effect.
+func (h *Handler) gatewayPIDForConfigReload(ctx context.Context) *ppid.PidFileData {
+	if data := h.gatewayPidForProxy(ctx); data != nil {
+		return data
+	}
+
+	gateway.mu.Lock()
+	exited, deadline := gateway.exited, gateway.startupDeadline
+	gateway.mu.Unlock()
+	if exited == nil || deadline.IsZero() {
+		return nil
+	}
+
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	ticker := time.NewTicker(gatewayReloadPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-exited:
+			return nil
+		case <-ticker.C:
+			if data := h.gatewayPidForProxy(ctx); data != nil {
+				return data
+			}
+		}
+	}
 }
 
 func (h *Handler) markGatewayConfigApplied(cfg *config.Config, appliedTo *ppid.PidFileData) {

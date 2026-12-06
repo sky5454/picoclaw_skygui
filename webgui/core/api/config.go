@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,6 +30,19 @@ func (h *Handler) applyRuntimeLogLevel() {
 		return
 	}
 	logger.SetLevelFromString(config.ResolveGatewayLogLevel(h.configPath))
+}
+
+// applySavedConfig starts a missing gateway or loads a new default into an
+// already-running one. Other edits keep the normal restart-required behavior.
+func (h *Handler) applySavedConfig(ctx context.Context, before, after *config.Config) {
+	if !h.gatewayAutoStart {
+		return
+	}
+	if before.Agents.Defaults.GetModelName() == "" && after.Agents.Defaults.GetModelName() != "" {
+		h.reloadGatewayAfterModelSave(ctx, after)
+		return
+	}
+	h.tryAutoStartGatewayLocked(ctx)
 }
 
 // handleGetConfig returns the complete system configuration.
@@ -82,6 +96,9 @@ func (h *Handler) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	if execAllowRemoteOmitted(body) {
 		cfg.Tools.Exec.AllowRemote = config.DefaultConfig().Tools.Exec.AllowRemote
 	}
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+
 	existingCfg, loadErr := config.LoadConfig(h.configPath)
 	if loadErr != nil {
 		http.Error(w, fmt.Sprintf("Failed to load existing config: %v", loadErr), http.StatusInternalServerError)
@@ -114,6 +131,7 @@ func (h *Handler) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.applyRuntimeLogLevel()
+	h.applySavedConfig(r.Context(), existingCfg, &cfg)
 	logger.Infof("configuration updated successfully")
 
 	w.Header().Set("Content-Type", "application/json")
@@ -152,6 +170,8 @@ func (h *Handler) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
 		return
 	}
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
 
 	// Load existing config and marshal to a map for merging
 	cfg, err := config.LoadConfig(h.configPath)
@@ -232,6 +252,7 @@ func (h *Handler) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.applyRuntimeLogLevel()
+	h.applySavedConfig(r.Context(), cfg, &newCfg)
 	logger.Infof("configuration updated successfully")
 
 	w.Header().Set("Content-Type", "application/json")
@@ -243,7 +264,10 @@ func (h *Handler) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 //
 //	POST /api/config/reset
 func (h *Handler) handleResetConfig(w http.ResponseWriter, r *http.Request) {
-	if err := config.ResetToDefaults(h.configPath); err != nil {
+	h.configMu.Lock()
+	err := config.ResetToDefaults(h.configPath)
+	h.configMu.Unlock()
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to reset config: %v", err), http.StatusInternalServerError)
 		return
 	}

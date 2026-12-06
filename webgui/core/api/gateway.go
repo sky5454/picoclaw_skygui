@@ -170,13 +170,27 @@ func (h *Handler) registerGatewayRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/gateway/restart", h.handleGatewayRestart)
 }
 
-// TryAutoStartGateway checks whether gateway start preconditions are met and
-// starts it when possible. Intended to be called by the backend at startup.
-func (h *Handler) TryAutoStartGateway() {
+// TryAutoStartGateway starts or attaches to the IPC gateway when the launcher opens.
+func (h *Handler) TryAutoStartGateway(ctx context.Context) {
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+	h.tryAutoStartGatewayLocked(ctx)
+}
+
+// tryAutoStartGatewayLocked also retries after a config save if a prior launch
+// failed. The engine already supports startup without a default model via -E.
+// The caller holds h.configMu.
+func (h *Handler) tryAutoStartGatewayLocked(ctx context.Context) {
+	if !h.gatewayAutoStart {
+		return
+	}
 	gateway.lifecycleMu.Lock()
 	defer gateway.lifecycleMu.Unlock()
+	if h.gatewayAutoStartSuppressed || h.gatewayClosed || ctx.Err() != nil {
+		return
+	}
 
-	pidData, err := h.readGatewayPID(context.Background())
+	pidData, err := h.readGatewayPID(ctx)
 	if err != nil {
 		logger.WarnC("gateway", fmt.Sprintf("Skip auto-starting gateway: %v", err))
 		return
@@ -188,18 +202,13 @@ func (h *Handler) TryAutoStartGateway() {
 	if gateway.owned && isCmdProcessAliveLocked(gateway.cmd) {
 		return
 	}
-	ready, reason, err := h.gatewayStartReady()
-	if err != nil {
-		logger.ErrorC("gateway", fmt.Sprintf("Skip auto-starting gateway: %v", err))
-		return
-	}
-	if !ready {
-		logger.InfoC("gateway", fmt.Sprintf("Skip auto-starting gateway: %s", reason))
+	if ctx.Err() != nil {
 		return
 	}
 
 	pid, err := h.startGatewayLocked("starting", pidData)
 	if err != nil {
+		setGatewayRuntimeStatusLocked("error")
 		logger.ErrorC("gateway", fmt.Sprintf("Failed to auto-start gateway: %v", err))
 		return
 	}
@@ -782,6 +791,7 @@ func (h *Handler) Shutdown() error {
 	gateway.lifecycleMu.Lock()
 	defer gateway.lifecycleMu.Unlock()
 	defer h.gatewayTransport.CloseIdleConnections()
+	h.gatewayClosed = true
 
 	gateway.mu.Lock()
 	cmd, owned, exited := gateway.cmd, gateway.owned, gateway.exited
@@ -944,7 +954,7 @@ func (h *Handler) startGatewayLocked(initialStatus string, existing *ppid.PidFil
 	gateway.logs.Reset()
 
 	// Ensure Pico Channel is configured before starting gateway
-	changed, err := h.EnsurePicoChannel()
+	changed, err := h.ensurePicoChannelLocked()
 	if err != nil {
 		logger.ErrorC("gateway", fmt.Sprintf("Warning: failed to ensure pico channel: %v", err))
 		// Non-fatal: gateway can still start without pico channel
@@ -963,7 +973,6 @@ func (h *Handler) startGatewayLocked(initialStatus string, existing *ppid.PidFil
 	if err := cmd.Start(); err != nil {
 		return 0, fmt.Errorf("failed to start gateway: %w", err)
 	}
-
 	exited := make(chan struct{})
 	gateway.cmd = cmd
 	gateway.exited = exited
@@ -995,7 +1004,9 @@ func (h *Handler) startGatewayLocked(initialStatus string, existing *ppid.PidFil
 			gateway.pidData = nil
 			gateway.bootDefaultModel = ""
 			gateway.bootConfigSignature = ""
-			if gateway.runtimeStatus != "restarting" {
+			if gateway.runtimeStatus == "starting" {
+				setGatewayRuntimeStatusLocked("error")
+			} else if gateway.runtimeStatus != "restarting" {
 				setGatewayRuntimeStatusLocked("stopped")
 			}
 		}
@@ -1036,8 +1047,14 @@ func (h *Handler) startGatewayLocked(initialStatus string, existing *ppid.PidFil
 //
 //	POST /api/gateway/start
 func (h *Handler) handleGatewayStart(w http.ResponseWriter, r *http.Request) {
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
 	gateway.lifecycleMu.Lock()
 	defer gateway.lifecycleMu.Unlock()
+	if h.gatewayClosed || r.Context().Err() != nil {
+		http.Error(w, "Launcher is closing", http.StatusServiceUnavailable)
+		return
+	}
 
 	pidData, err := h.readGatewayPID(r.Context())
 	if err != nil {
@@ -1127,6 +1144,11 @@ func (h *Handler) gatewayToStopLocked(ctx context.Context) (*exec.Cmd, bool, err
 func (h *Handler) handleGatewayStop(w http.ResponseWriter, r *http.Request) {
 	gateway.lifecycleMu.Lock()
 	defer gateway.lifecycleMu.Unlock()
+	if h.gatewayClosed {
+		http.Error(w, "Launcher is closing", http.StatusServiceUnavailable)
+		return
+	}
+	h.gatewayAutoStartSuppressed = true
 
 	gateway.mu.Lock()
 	cmd, owned, err := h.gatewayToStopLocked(r.Context())
@@ -1172,8 +1194,13 @@ func (h *Handler) handleGatewayStop(w http.ResponseWriter, r *http.Request) {
 // RestartGateway waits for the current gateway to stop before starting a replacement.
 // Returns the PID of the new gateway process or an error.
 func (h *Handler) RestartGateway() (int, error) {
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
 	gateway.lifecycleMu.Lock()
 	defer gateway.lifecycleMu.Unlock()
+	if h.gatewayClosed {
+		return 0, errors.New("launcher is closing")
+	}
 
 	ready, reason, err := h.gatewayStartReady()
 	if err != nil {

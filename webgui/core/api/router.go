@@ -20,16 +20,20 @@ type Handler struct {
 	serverTrustedProxyCIDRs    []string
 	debug                      bool
 	updateSelf                 func(string, string) error
-	// Serializes model-related config writes. Other config endpoints still
-	// coordinate their own load-modify-save cycles.
-	configMu    sync.Mutex
-	oauthMu     sync.Mutex
-	oauthFlows  map[string]*oauthFlow
-	oauthState  map[string]string
-	weixinMu    sync.Mutex
-	weixinFlows map[string]*weixinFlow
-	wecomMu     sync.Mutex
-	wecomFlows  map[string]*wecomFlow
+	// Serializes model and config writes with gateway startup.
+	configMu sync.Mutex
+	// Enabled by the launcher before it starts serving requests.
+	gatewayAutoStart bool
+	// Protected by gateway.lifecycleMu.
+	gatewayAutoStartSuppressed bool
+	gatewayClosed              bool
+	oauthMu                    sync.Mutex
+	oauthFlows                 map[string]*oauthFlow
+	oauthState                 map[string]string
+	weixinMu                   sync.Mutex
+	weixinFlows                map[string]*weixinFlow
+	wecomMu                    sync.Mutex
+	wecomFlows                 map[string]*wecomFlow
 }
 
 // NewHandler creates an instance of the API handler.
@@ -62,6 +66,13 @@ func (h *Handler) SetServerAccessOptions(allowLocalhostBypass bool, trustedProxy
 
 func (h *Handler) SetDebug(debug bool) {
 	h.debug = debug
+}
+
+// EnableGatewayAutoStart lets the launcher start the gateway in limited mode
+// during initial setup, and retry startup after a configuration save.
+// Call before serving requests.
+func (h *Handler) EnableGatewayAutoStart() {
+	h.gatewayAutoStart = true
 }
 
 // RegisterRoutes binds all API endpoint handlers to the ServeMux.

@@ -80,6 +80,7 @@ const conversations: SessionSummary[] = ["pico-current", "pico-unread"].map(
 async function renderNavigation(
   scope: WorkbenchNavigationScope = "workspace",
   sessionList = conversations,
+  feishuConfig: { enabled?: boolean } = { enabled: false },
 ) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined)
   await i18n.changeLanguage("en")
@@ -87,6 +88,7 @@ async function renderNavigation(
   mocks.getChannelsCatalog.mockResolvedValue({
     channels: [
       { name: "weixin", config_key: "weixin" },
+      { name: "feishu", config_key: "feishu" },
       {
         name: "deployment_chat",
         config_key: "deployment_chat",
@@ -94,9 +96,12 @@ async function renderNavigation(
       },
     ],
   })
-  mocks.getChannelConfig.mockResolvedValue({
-    config: { enabled: true, allow_from: ["synthetic-sender"] },
-  })
+  mocks.getChannelConfig.mockImplementation(async (name: string) => ({
+    config:
+      name === "feishu"
+        ? feishuConfig
+        : { enabled: true, allow_from: ["synthetic-sender"] },
+  }))
   const store = createStore()
   store.set(splitConversationsAtom, [])
   store.set(unreadSessionIdsAtom, new Set(["pico-unread"]))
@@ -146,15 +151,58 @@ describe("WorkbenchNavigation", () => {
     await waitFor(() =>
       expect(wechat).toHaveAccessibleDescription("Enabled in config"),
     )
+    expect(wechat.querySelector("[data-channel-state]")).toHaveAttribute(
+      "data-channel-state",
+      "enabled",
+    )
     expect(screen.getByRole("link", { name: "WeChat Settings" })).toHaveAttribute(
       "href",
       "/channels/weixin",
+    )
+    const feishu = screen.getByRole("link", { name: "Feishu Conversations" })
+    expect(feishu).toHaveAttribute("href", "/conversations/feishu")
+    expect(feishu).toHaveAccessibleDescription("Disabled in config")
+    expect(feishu.querySelector("[data-channel-state]")).toHaveAttribute(
+      "data-channel-state",
+      "disabled",
+    )
+    expect(screen.getByRole("link", { name: "Feishu Settings" })).toHaveAttribute(
+      "href",
+      "/channels/feishu",
     )
     expect(screen.queryByRole("link", { name: "Deployment Chat" })).toBeNull()
     expect(screen.queryByText("synthetic-sender")).toBeNull()
     expect(
       screen.getByRole("button", { name: /^Review build results/ }),
     ).toHaveTextContent("Review build results")
+  })
+
+  it("describes an unknown config state and reveals it on hover or focus", async () => {
+    await renderNavigation("workspace", conversations, {})
+    const wechat = await screen.findByRole("link", {
+      name: "WeChat Conversations",
+    })
+    await waitFor(() =>
+      expect(wechat).toHaveAccessibleDescription("Enabled in config"),
+    )
+    fireEvent.pointerMove(wechat, { pointerType: "mouse" })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Enabled in config",
+    )
+    fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull())
+
+    const feishu = screen.getByRole("link", { name: "Feishu Conversations" })
+    expect(feishu).toHaveAccessibleDescription("Configuration status unknown")
+    expect(feishu.querySelector("[data-channel-state]")).toHaveAttribute(
+      "data-channel-state",
+      "unknown",
+    )
+    fireEvent.focus(feishu)
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Configuration status unknown",
+    )
+    expect(feishu).toHaveAccessibleDescription("Configuration status unknown")
   })
 
   it("marks only the active session and leaves the new conversation action unselected", async () => {
@@ -197,11 +245,24 @@ describe("WorkbenchNavigation", () => {
     )
   })
 
-  it("routes dynamic deployment channel entries to real configuration", async () => {
+  it("routes every channel settings entry directly to configuration", async () => {
     await renderNavigation("channels")
     expect(
       await screen.findByRole("link", { name: "Deployment Chat" }),
     ).toHaveAttribute("href", "/channels/deployment_chat")
+    expect(screen.getByRole("link", { name: "WeChat" })).toHaveAttribute(
+      "href",
+      "/channels/weixin",
+    )
+    expect(screen.getByRole("link", { name: "Feishu" })).toHaveAttribute(
+      "href",
+      "/channels/feishu",
+    )
+    expect(
+      screen.queryByRole("link", {
+        name: /^(WeChat|Feishu) (Conversations|Settings)$/,
+      }),
+    ).toBeNull()
   })
 
   it("opens a detached search, keeps history visible, and jumps to the matched message", async () => {

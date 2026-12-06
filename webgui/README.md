@@ -28,6 +28,20 @@ WebGUI 仓库维护前端和后端，Agent 引擎由本体仓库的 `webgui_core
 
 首次打开工作台时设置面板密码。关闭窗口会将应用留在托盘。托盘菜单可打开桌面窗口或网页版，也可以重启网关。桌面和浏览器可以同时连接同一实例。选择「退出」会停止桌面服务及它启动的网关。同一个数据目录再次启动桌面程序时，会唤醒已有窗口。
 
+### 打包与安装 Windows x64 发布版
+
+在仓库根目录运行 `.\webgui\build.ps1 -PackageRelease`。发布文件位于 `webgui/build/release`，包括独立的 `picoclaw.exe` 和桌面/Web 自解压 ZIP `PicoClaw-WebGUI-windows-amd64-setup.exe`。
+
+双击安装包，选择或新建一个安装目录。打开该目录中的 `bin\picoclaw-desktop.exe` 即可启动工作台，首次启动会初始化 `data`。升级时先从托盘退出桌面版并停止该目录下运行的 PicoClaw，再用新版安装包选择原目录。安装包会成对替换 `bin` 内的两个程序，并保留已有数据、缓存及其他文件。
+
+自动化安装可用 PowerShell 等待进程结束并获取退出码。
+
+```powershell
+$setup = Start-Process -FilePath '.\PicoClaw-WebGUI-windows-amd64-setup.exe' `
+    -ArgumentList '-dir "I:\Apps\PicoClaw 工作台"' -Wait -PassThru -WindowStyle Hidden
+$setup.ExitCode
+```
+
 ### 启动模式与数据目录
 
 ```powershell
@@ -44,7 +58,7 @@ $env:PICOCLAW_HOME = 'I:\PicoClaw\data'
 
 默认面板地址为 `http://127.0.0.1:18800`。`-console` 启动浏览器模式，默认打开系统浏览器。加 `-no-browser` 可手动打开面板。在桌面模式下，`-no-browser` 等同于 `-start-hidden`。可用 `-host` 和 `-port` 覆盖监听地址和端口，桌面窗口需要可用的本机回环地址。
 
-直接启动或开机自启时，如果程序位于 `bin` 目录，其上一级已有 `data/config.json` 和 `cache/tmp`，且未设置 `PICOCLAW_HOME` 或 `PICOCLAW_CONFIG`，就使用这套安装的 `data` 目录，并把本次运行的临时文件放在 `cache/tmp`。
+直接启动或开机自启时，如果程序位于 `bin` 目录，其上一级已有 `data` 和 `cache/tmp` 目录，就默认使用这套安装的 `data`，并把临时文件放在 `cache/tmp`。显式设置的数据目录或配置路径优先。
 
 一般安装使用 `~/.picoclaw`。可以用 `PICOCLAW_HOME` 指定数据目录。配置文件默认是该目录的 `config.json`，也可以使用 `PICOCLAW_CONFIG` 或最后一个位置参数指定。Windows 的 WebView2 配置和缓存位于数据目录下的 `desktop/webview2`。`PICOCLAW_BINARY` 可指定网关程序，默认使用同目录的 `picoclaw.exe`。并行预览使用独立的数据目录和面板端口。每个数据目录对应独立的引擎 IPC 地址。
 

@@ -1,7 +1,13 @@
 [CmdletBinding()]
-param([string]$OutputDirectory = (Join-Path $PSScriptRoot 'build'))
+param(
+    [string]$OutputDirectory,
+    [switch]$PackageRelease
+)
 
 $ErrorActionPreference = 'Stop'
+if (-not $OutputDirectory) {
+    $OutputDirectory = Join-Path $PSScriptRoot $(if ($PackageRelease) { 'build/release' } else { 'build' })
+}
 $destination = [IO.Path]::GetFullPath($OutputDirectory)
 $environment = @{
     GOWORK = $env:GOWORK
@@ -11,6 +17,7 @@ $environment = @{
 }
 $stagingDirectory = $null
 $desktopResource = $null
+$setupResource = $null
 $stagedFiles = @()
 
 Push-Location $PSScriptRoot
@@ -20,6 +27,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the Go host platform' }
     if ($goHost.GOHOSTOS -ne 'windows' -or $goHost.GOHOSTARCH -notin @('amd64', 'arm64')) {
         throw 'This build requires Go for Windows amd64 or arm64'
+    }
+    if ($PackageRelease -and $goHost.GOHOSTARCH -ne 'amd64') {
+        throw 'The self-extracting release requires Go for Windows amd64'
     }
     $env:GOOS = $goHost.GOHOSTOS
     $env:GOARCH = $goHost.GOHOSTARCH
@@ -68,14 +78,30 @@ try {
     & go build -p=2 -mod=readonly -trimpath -tags production,goolm,stdjson -ldflags $desktopFlags -o $desktop ./cmd/picoclaw-desktop
     if ($LASTEXITCODE -ne 0) { throw "desktop build failed ($LASTEXITCODE)" }
 
-    Move-Item -Force -LiteralPath $engine, $desktop -Destination $destination
-    Write-Output "Windows binaries built in $destination"
+    if ($PackageRelease) {
+        $stub = Join-Path $stagingDirectory 'setup-stub.exe'
+        $setup = Join-Path $stagingDirectory 'PicoClaw-WebGUI-windows-amd64-setup.exe'
+        $stagedFiles += @($stub, $setup)
+        $setupResourcePath = Join-Path $PSScriptRoot "packaging/windows/sfx/$resourceName"
+        [IO.File]::Copy($desktopResource, $setupResourcePath)
+        $setupResource = $setupResourcePath
+        & go build -mod=readonly -trimpath -ldflags '-H=windowsgui -s -w' -o $stub ./packaging/windows/sfx
+        if ($LASTEXITCODE -ne 0) { throw "Windows self-extractor build failed ($LASTEXITCODE)" }
+        & go run -mod=readonly ./packaging/windows/sfx -pack -stub $stub -bin $stagingDirectory -out $setup
+        if ($LASTEXITCODE -ne 0) { throw "Windows self-extracting ZIP could not be created ($LASTEXITCODE)" }
+        Move-Item -Force -LiteralPath $engine, $setup -Destination $destination
+        Write-Output "Windows x64 release assets built in $destination"
+    } else {
+        Move-Item -Force -LiteralPath $engine, $desktop -Destination $destination
+        Write-Output "Windows binaries built in $destination"
+    }
 } finally {
     foreach ($key in $environment.Keys) {
         [Environment]::SetEnvironmentVariable($key, $environment[$key], 'Process')
     }
     Pop-Location
     if ($desktopResource) { [IO.File]::Delete($desktopResource) }
+    if ($setupResource) { [IO.File]::Delete($setupResource) }
     if ($stagingDirectory -and [IO.Directory]::Exists($stagingDirectory)) {
         foreach ($file in $stagedFiles) { [IO.File]::Delete($file) }
         [IO.Directory]::Delete($stagingDirectory)

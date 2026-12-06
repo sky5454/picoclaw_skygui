@@ -28,15 +28,11 @@ type commandOptions struct {
 	console     bool
 	startHidden bool
 	home        string
+	tempDir     string
 	language    string
 }
 
 func main() {
-	if err := configurePortableInstall(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		showStartupError(err)
-		os.Exit(1)
-	}
 	opts, err := parseCommandOptions(os.Args[1:], os.Stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return
@@ -44,6 +40,9 @@ func main() {
 	if err == nil {
 		if opts.home != "" {
 			err = os.Setenv(config.EnvHome, opts.home)
+		}
+		if opts.tempDir != "" {
+			err = errors.Join(err, os.Setenv("TEMP", opts.tempDir), os.Setenv("TMP", opts.tempDir))
 		}
 	}
 	if err == nil {
@@ -62,22 +61,6 @@ func main() {
 	}
 }
 
-func configurePortableInstall() error {
-	executable, err := os.Executable()
-	if err != nil {
-		return nil
-	}
-	dataHome, tempDir := portableInstallPaths(executable, os.Getenv(config.EnvHome), os.Getenv(config.EnvConfig))
-	if dataHome == "" {
-		return nil
-	}
-	err = errors.Join(os.Setenv(config.EnvHome, dataHome), os.Setenv("TEMP", tempDir), os.Setenv("TMP", tempDir))
-	if err != nil {
-		return fmt.Errorf("configure portable PicoClaw installation: %w", err)
-	}
-	return nil
-}
-
 func portableInstallPaths(executable, explicitHome, explicitConfig string) (dataHome, tempDir string) {
 	bin := filepath.Dir(executable)
 	if explicitHome != "" || explicitConfig != "" || !filepath.IsAbs(executable) || !strings.EqualFold(filepath.Base(bin), "bin") {
@@ -85,8 +68,8 @@ func portableInstallPaths(executable, explicitHome, explicitConfig string) (data
 	}
 	root := filepath.Dir(bin)
 	dataHome = filepath.Join(root, "data")
-	configFile, err := os.Stat(filepath.Join(dataHome, "config.json"))
-	if err != nil || !configFile.Mode().IsRegular() {
+	data, err := os.Stat(dataHome)
+	if err != nil || !data.IsDir() {
 		return "", ""
 	}
 	tempDir = filepath.Join(root, "cache", "tmp")
@@ -135,6 +118,11 @@ func parseCommandOptions(args []string, output io.Writer) (commandOptions, error
 			hiddenExplicit = true
 		}
 	})
+	if opts.home == "" && flags.NArg() == 0 {
+		if executable, err := os.Executable(); err == nil {
+			opts.home, opts.tempDir = portableInstallPaths(executable, os.Getenv(config.EnvHome), os.Getenv(config.EnvConfig))
+		}
+	}
 	effectiveHome := utils.GetPicoclawHome()
 	if opts.home != "" {
 		absoluteHome, err := filepath.Abs(opts.home)

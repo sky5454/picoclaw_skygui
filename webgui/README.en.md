@@ -28,6 +28,20 @@ Run these commands from the repository root. The script installs the locked fron
 
 Set a dashboard password the first time you open the workbench. Closing the window leaves the app running in the system tray. Use the tray to reopen the window, open the web UI in your browser, or restart the gateway. Both clients can connect to the same running service simultaneously. **Quit** stops the desktop service and any gateway it started. Launching the executable again with the same data directory brings up the existing window.
 
+### Package and install the Windows x64 release
+
+Run `.\webgui\build.ps1 -PackageRelease` from the repository root. `webgui/build/release` contains the standalone `picoclaw.exe` and the desktop/web self-extracting ZIP `PicoClaw-WebGUI-windows-amd64-setup.exe`.
+
+Double-click the setup file and choose or create an installation folder. Open `bin\picoclaw-desktop.exe` in the selected folder to start the workbench. It initializes `data` on the first launch. To upgrade, quit the desktop app from its tray and stop any PicoClaw programs running from that folder. Run the new setup file and select the existing installation folder. Setup replaces the two executables in `bin` together and preserves existing data, cache and other files.
+
+For unattended installation, use PowerShell to wait for setup and check its exit code.
+
+```powershell
+$setup = Start-Process -FilePath '.\PicoClaw-WebGUI-windows-amd64-setup.exe' `
+    -ArgumentList '-dir "I:\Apps\PicoClaw Workbench"' -Wait -PassThru -WindowStyle Hidden
+$setup.ExitCode
+```
+
 ### Startup modes and data directory
 
 ```powershell
@@ -44,7 +58,7 @@ $env:PICOCLAW_HOME = 'I:\PicoClaw\data'
 
 The dashboard defaults to `http://127.0.0.1:18800`. Use `-console` for browser mode, which opens the default browser unless you pass `-no-browser`. In desktop mode, `-no-browser` is an alias for `-start-hidden`. Use `-host` and `-port` to override the listener. The desktop window requires a loopback dashboard address.
 
-For direct launch and launch at sign-in, an executable in `bin` uses the installation's `data` directory and puts temporary files in `cache/tmp` when `data/config.json` and `cache/tmp` already exist alongside `bin`. An explicit `PICOCLAW_HOME` or `PICOCLAW_CONFIG` takes precedence.
+For direct launch and launch at sign-in, an executable in `bin` uses the installation's `data` directory and puts temporary files in `cache/tmp` when those directories exist alongside `bin`. An explicit data directory or config path takes precedence.
 
 Standard installations use `~/.picoclaw`. Set `PICOCLAW_HOME` to choose the data directory. The config file defaults to `config.json` in that directory. Use `PICOCLAW_CONFIG` or the final positional argument to select another config. Windows stores the WebView2 profile and cache in `desktop/webview2` under the data directory. Set `PICOCLAW_BINARY` to use a specific gateway executable. The default is `picoclaw.exe` next to the desktop executable. A parallel preview needs a separate data directory and dashboard port. Each data directory has its own gateway IPC endpoint.
 

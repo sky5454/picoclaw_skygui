@@ -187,7 +187,8 @@ try {
     if ($setupResource) { [IO.File]::Delete($setupResource) }
     if ($stagingDirectory -and [IO.Directory]::Exists($stagingDirectory)) {
         foreach ($file in $stagedFiles) {
-            if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
+            # Files copied from the Go module cache may inherit its read-only attribute.
+            if ([IO.File]::Exists($file)) { Remove-Item -LiteralPath $file -Force }
         }
         foreach ($directory in $stagedDirectories) {
             if ([IO.Directory]::Exists($directory)) { [IO.Directory]::Delete($directory) }

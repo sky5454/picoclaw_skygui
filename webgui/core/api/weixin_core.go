@@ -27,12 +27,18 @@ type weixinCoreRequest struct {
 }
 
 type weixinCoreReply struct {
+	Adapter   *weixinAdapter  `json:"adapter,omitempty"`
 	Status    string          `json:"status"`
 	QRContent string          `json:"qr_content,omitempty"`
 	State     json.RawMessage `json:"state,omitempty"`
 	AccountID string          `json:"account_id,omitempty"`
 	Error     string          `json:"error,omitempty"`
 	Restart   bool            `json:"-"`
+}
+
+type weixinAdapter struct {
+	ID  string `json:"id"`
+	ABI int    `json:"abi,omitempty"`
 }
 
 func (h *Handler) requestWeixinCore(ctx context.Context, input weixinCoreRequest) (weixinCoreReply, error) {

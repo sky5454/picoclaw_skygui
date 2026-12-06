@@ -54,8 +54,22 @@ type weixinFlowResponse struct {
 
 // registerWeixinRoutes binds WeChat QR login endpoints to the ServeMux.
 func (h *Handler) registerWeixinRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/weixin/adapter", h.handleWeixinAdapter)
 	mux.HandleFunc("POST /api/weixin/flows", h.handleStartWeixinFlow)
 	mux.HandleFunc("GET /api/weixin/flows/{id}", h.handlePollWeixinFlow)
+}
+
+func (h *Handler) handleWeixinAdapter(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	reply, err := h.requestWeixinCore(ctx, weixinCoreRequest{Action: "info"})
+	if err != nil || reply.Status != "ok" || reply.Adapter == nil || reply.Adapter.ID == "" {
+		http.Error(w, "Could not determine the configured WeChat adapter", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(reply.Adapter)
 }
 
 // handleStartWeixinFlow starts a new WeChat QR login flow.

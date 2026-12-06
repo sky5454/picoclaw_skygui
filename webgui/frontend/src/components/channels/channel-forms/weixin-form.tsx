@@ -5,11 +5,12 @@ import {
   IconRefresh,
   IconX,
 } from "@tabler/icons-react"
+import { useQuery } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { ChannelConfig } from "@/api/channels"
-import { pollWeixinFlow, startWeixinFlow } from "@/api/channels"
+import { getWeixinAdapter, pollWeixinFlow, startWeixinFlow } from "@/api/channels"
 import {
   type ArrayFieldFlusher,
   ChannelArrayListField,
@@ -63,6 +64,11 @@ export function WeixinForm({
   arrayFieldResetVersion,
 }: WeixinFormProps) {
   const { t } = useTranslation()
+  const adapter = useQuery({
+    queryKey: ["weixin", "configured-adapter"],
+    queryFn: ({ signal }) => getWeixinAdapter(signal),
+    retry: false,
+  })
 
   const [bindState, setBindState] = useState<BindingState>("idle")
   const [qrDataURI, setQrDataURI] = useState<string | null>(null)
@@ -325,6 +331,18 @@ export function WeixinForm({
             {t("channels.weixin.bindTitle")}
           </CardTitle>
           <CardDescription>{t("channels.weixin.bindDesc")}</CardDescription>
+          <dl className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
+            <dt>{t("channels.weixin.adapterLabel")}</dt>
+            <dd>
+              {adapter.data
+                ? adapter.data.abi
+                  ? `${adapter.data.id} · Wasm ABI ${adapter.data.abi}`
+                  : t("channels.weixin.adapterNative")
+                : adapter.isError
+                  ? t("channels.weixin.adapterUnavailable")
+                  : "…"}
+            </dd>
+          </dl>
         </CardHeader>
         <CardContent className="p-0">{renderBindSection()}</CardContent>
       </Card>

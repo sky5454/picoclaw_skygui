@@ -25,16 +25,16 @@ var (
 
 const gatewayReloadMaxAttempts = 3
 
-// reloadGatewayAfterModelSave applies a saved model configuration to a running
+// reloadGatewayAfterSave applies a saved configuration to a running
 // gateway. Failure to reload does not fail the save: the config is already
 // persisted and the dashboard will keep showing the restart-required banner.
-func (h *Handler) reloadGatewayAfterModelSave(ctx context.Context, cfg *config.Config) {
+func (h *Handler) reloadGatewayAfterSave(ctx context.Context, cfg *config.Config) {
 	if err := h.reloadGatewayAfterConfigSave(ctx, cfg); err != nil {
-		logger.Warnf("gateway reload after model config change failed: %v", err)
+		logger.Warnf("gateway reload after config change failed: %v", err)
 	}
 }
 
-// reloadGatewayAfterConfigSave reloads a running gateway so model changes take
+// reloadGatewayAfterConfigSave reloads a running gateway so saved changes take
 // effect without restarting the process. It waits for the gateway loop to
 // report completion, then records the saved config as the new boot signature
 // so the dashboard no longer shows a false "restart required" banner.

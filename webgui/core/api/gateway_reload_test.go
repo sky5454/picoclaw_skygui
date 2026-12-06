@@ -106,6 +106,34 @@ func attachFakeGateway(t *testing.T, token string) {
 	})
 }
 
+func TestSavedExecPolicyReloadsRunningGateway(t *testing.T) {
+	for _, name := range []string{"local", "remote"} {
+		t.Run(name, func(t *testing.T) {
+			resetGatewayTestState(t)
+			fake := newFakeGatewayReloadServer(t, "gateway-token")
+			attachFakeGateway(t, "gateway-token")
+			h := NewHandler(filepath.Join(t.TempDir(), "config.json"))
+			before, after := config.DefaultConfig(), config.DefaultConfig()
+			if name == "local" {
+				before.Tools.Exec.AllowLocalWorkbench = true
+				after.Tools.Exec.AllowLocalWorkbench = false
+			} else {
+				before.Tools.Exec.AllowRemote = true
+				after.Tools.Exec.AllowRemote = false
+			}
+			if computeConfigSignature(before) == computeConfigSignature(after) {
+				t.Fatal("shell permission change must change the config signature")
+			}
+			h.applySavedConfig(t.Context(), before, after)
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			if fake.postCalls != 1 {
+				t.Fatalf("reload requests = %d, want 1", fake.postCalls)
+			}
+		})
+	}
+}
+
 func TestReloadGatewayAfterConfigSaveUpdatesBootSignature(t *testing.T) {
 	resetGatewayTestState(t)
 

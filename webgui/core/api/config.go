@@ -32,14 +32,19 @@ func (h *Handler) applyRuntimeLogLevel() {
 	logger.SetLevelFromString(config.ResolveGatewayLogLevel(h.configPath))
 }
 
-// applySavedConfig starts a missing gateway or loads a new default into an
-// already-running one. Other edits keep the normal restart-required behavior.
+// Reload shell permissions promptly so an existing connection observes revocation.
 func (h *Handler) applySavedConfig(ctx context.Context, before, after *config.Config) {
+	policyChanged := before.Tools.Exec.AllowLocalWorkbench != after.Tools.Exec.AllowLocalWorkbench ||
+		before.Tools.Exec.AllowRemote != after.Tools.Exec.AllowRemote
+	if policyChanged {
+		h.reloadGatewayAfterSave(ctx, after)
+		return
+	}
 	if !h.gatewayAutoStart {
 		return
 	}
 	if before.Agents.Defaults.GetModelName() == "" && after.Agents.Defaults.GetModelName() != "" {
-		h.reloadGatewayAfterModelSave(ctx, after)
+		h.reloadGatewayAfterSave(ctx, after)
 		return
 	}
 	h.tryAutoStartGatewayLocked(ctx)

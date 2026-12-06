@@ -332,6 +332,8 @@ func computeConfigSignature(cfg *config.Config) string {
 		{cfg.Tools.EditFile.Enabled, "edit_file"},
 		{cfg.Tools.AppendFile.Enabled, "append_file"},
 		{cfg.Tools.Exec.Enabled, "exec"},
+		{cfg.Tools.Exec.AllowLocalWorkbench, "exec.local_workbench"},
+		{cfg.Tools.Exec.AllowRemote, "exec.remote"},
 		{cfg.Tools.Cron.Enabled, "cron"},
 		{cfg.Tools.Web.Enabled, "web"},
 		{cfg.Tools.WebFetch.Enabled, "web_fetch"},

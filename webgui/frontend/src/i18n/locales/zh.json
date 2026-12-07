@@ -36,7 +36,7 @@
     "fullscreenFailed": "无法切换全屏模式。",
     "openExternalFailed": "无法在浏览器中打开链接。"
   },
-  "workbenchShell": {"location": "当前位置", "toggle": "切换导航", "skip": "跳至内容", "switchToLight": "切换到日间模式", "switchToDark": "切换到夜间模式", "followSystem": "跟随系统外观", "actions": "工作台操作", "language": "语言", "moreActions": "更多操作", "fullscreen": "进入全屏", "exitFullscreen": "退出全屏"},
+  "workbenchShell": {"location": "当前位置", "toggle": "切换导航", "skip": "跳至内容", "switchToLight": "切换到日间模式", "switchToDark": "切换到夜间模式", "followSystem": "跟随系统外观", "actions": "工作台操作", "language": "语言", "dayTheme": "日间主题", "dayThemeDefault": "Arco 默认", "moreActions": "更多操作", "fullscreen": "进入全屏", "exitFullscreen": "退出全屏"},
   "navigation": {
     "chat": "对话",
     "model_group": "模型",

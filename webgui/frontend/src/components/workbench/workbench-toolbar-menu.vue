@@ -10,6 +10,10 @@ const props = defineProps<{
   label: string
   icon: string
   items: readonly ToolbarMenuItem[]
+  choiceGroup?: {
+    label: string
+    items: readonly { value: string; label: string; checked: boolean }[]
+  }
   tour?: string
   tourGateway?: boolean
 }>()
@@ -99,9 +103,14 @@ function handleKeydown(event: KeyboardEvent) {
   items[next]?.focus()
 }
 
-function select(value: unknown) {
+function select(value: unknown, event: Event) {
   if (typeof value !== "string") return
-  getTrigger()?.focus()
+  if (props.choiceGroup?.items.some((item) => item.value === value)) {
+    if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
+  } else {
+    visible.value = false
+    getTrigger()?.focus()
+  }
   emit("select", value)
 }
 </script>
@@ -115,6 +124,7 @@ function select(value: unknown) {
     <Dropdown
       v-model:popup-visible="visible"
       :popup-container="host ?? undefined"
+      :hide-on-select="false"
       position="br"
       @select="select"
     >
@@ -177,6 +187,37 @@ function select(value: unknown) {
             }}</span>
           </template>
         </Doption>
+        <li v-if="choiceGroup" role="presentation">
+          <div class="arco-dropdown-group-title" aria-hidden="true">
+            {{ choiceGroup.label }}
+          </div>
+          <ul
+            role="group"
+            :aria-label="choiceGroup.label"
+            class="m-0 list-none p-0"
+          >
+            <Doption
+              v-for="item in choiceGroup.items"
+              :key="item.value"
+              :value="item.value"
+              role="menuitemradio"
+              :aria-checked="item.checked"
+              tabindex="-1"
+            >
+              <template #icon>
+                <svg v-if="item.checked" class="pc-icon" aria-hidden="true">
+                  <use href="#pc-icon-check-circle" />
+                </svg>
+                <span
+                  v-else
+                  class="pc-toolbar-option-placeholder"
+                  aria-hidden="true"
+                ></span>
+              </template>
+              {{ item.label }}
+            </Doption>
+          </ul>
+        </li>
       </template>
     </Dropdown>
   </li>

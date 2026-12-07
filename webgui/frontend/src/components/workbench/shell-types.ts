@@ -1,4 +1,4 @@
-import type { Appearance } from "@/hooks/use-theme"
+import type { Appearance, ThemePack } from "@/hooks/use-theme"
 
 export type WorkbenchScope =
   "workspace" | "model" | "tools" | "channels" | "general"
@@ -7,15 +7,20 @@ export interface ToolbarPreferences {
   language: string
   appearance: Appearance
   theme: Exclude<Appearance, "system">
+  themePack: ThemePack
   labels: {
     toolbar: string
     language: string
     switchToLight: string
     switchToDark: string
     followSystem: string
+    dayTheme: string
+    dayThemeDefault: string
+    dayThemeStudio: string
   }
   setLanguage: (language: "zh" | "en" | "cs") => void
   setAppearance: (appearance: Appearance) => void
+  setThemePack: (themePack: ThemePack) => void
 }
 
 export interface ToolbarMenuItem {

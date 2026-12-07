@@ -5,6 +5,7 @@ import vue from "@vitejs/plugin-vue"
 import { defineConfig } from "vitest/config"
 
 export default defineConfig({
+  define: { __PICOCLAW_DAY_THEME_NAME__: JSON.stringify("DigitForce") },
   plugins: [react(), vue()],
   resolve: {
     alias: {

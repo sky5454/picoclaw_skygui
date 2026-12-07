@@ -36,7 +36,7 @@
     "fullscreenFailed": "Režim celé obrazovky se nepodařilo změnit.",
     "openExternalFailed": "Odkaz se nepodařilo otevřít v prohlížeči."
   },
-  "workbenchShell": {"location": "Aktuální umístění", "toggle": "Přepnout navigaci", "skip": "Přejít na obsah", "switchToLight": "Přepnout na světlý režim", "switchToDark": "Přepnout na tmavý režim", "followSystem": "Použít vzhled systému", "actions": "Akce pracoviště", "language": "Jazyk", "moreActions": "Další akce", "fullscreen": "Na celou obrazovku", "exitFullscreen": "Ukončit celou obrazovku"},
+  "workbenchShell": {"location": "Aktuální umístění", "toggle": "Přepnout navigaci", "skip": "Přejít na obsah", "switchToLight": "Přepnout na světlý režim", "switchToDark": "Přepnout na tmavý režim", "followSystem": "Použít vzhled systému", "actions": "Akce pracoviště", "language": "Jazyk", "dayTheme": "Světlý motiv", "dayThemeDefault": "Výchozí motiv Arco", "moreActions": "Další akce", "fullscreen": "Na celou obrazovku", "exitFullscreen": "Ukončit celou obrazovku"},
   "navigation": {
     "chat": "Chat",
     "model_group": "Modely",

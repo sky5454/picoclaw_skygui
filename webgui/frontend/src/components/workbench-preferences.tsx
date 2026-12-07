@@ -5,11 +5,13 @@ import { useTheme } from "@/hooks/use-theme"
 
 export function useWorkbenchPreferences(): ToolbarPreferences {
   const { i18n, t } = useTranslation()
-  const { theme, appearance, setAppearance } = useTheme()
+  const { theme, appearance, themePack, setAppearance, setThemePack } =
+    useTheme()
 
   return {
     theme,
     appearance,
+    themePack,
     language: i18n.resolvedLanguage || i18n.language || "en",
     labels: {
       toolbar: t("workbenchShell.actions"),
@@ -17,8 +19,12 @@ export function useWorkbenchPreferences(): ToolbarPreferences {
       switchToLight: t("workbenchShell.switchToLight"),
       switchToDark: t("workbenchShell.switchToDark"),
       followSystem: t("workbenchShell.followSystem"),
+      dayTheme: t("workbenchShell.dayTheme"),
+      dayThemeDefault: t("workbenchShell.dayThemeDefault"),
+      dayThemeStudio: __PICOCLAW_DAY_THEME_NAME__,
     },
     setLanguage: (language) => void i18n.changeLanguage(language),
     setAppearance,
+    setThemePack,
   }
 }

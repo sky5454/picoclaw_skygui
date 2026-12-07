@@ -1,8 +1,16 @@
-# Arco 离线主题 · Arco offline themes
+# Arco theme packages · Arco 主题包
 
-本机评审用两个回环地址。仓库根目录运行 `node tools/serve-design-preview.cjs`，在 [5178](http://127.0.0.1:5178/) 查看并自动刷新交互稿。运行 `pnpm --dir webgui/frontend dev --port 5179 --strictPort`，在 [5179](http://127.0.0.1:5179/) 查看连接本机 Launcher 的正式前端。正式构建时，在 `webgui/frontend` 安装 Arco Design Lab 导出的主题包，将 `PICOCLAW_ARCO_THEME` 设置为实际包名（例如 PowerShell 中 `$env:PICOCLAW_ARCO_THEME = "@arco-themes/vue-example"`），再运行 `pnpm --dir webgui/frontend build`。构建读取该包的 `css/arco.css`。省略该变量时使用默认的 Arco Vue 主题。顶栏按钮单击切换日夜，「更多」中可恢复跟随系统。夜间主题变量通过 `body[arco-theme="dark"]` 生效。[Arco 暗黑模式](https://arco.design/vue/docs/dark)
+The sun/moon button changes appearance. **More actions → Daytime theme** selects the palette and component styles used in light mode. The bundled choices are Arco Default and **DigitForce**. New profiles start with DigitForce and follow the system appearance. Dark mode always uses the original Arco dark stylesheet. You can select a day theme while dark and see it the next time you switch to light. The browser or desktop WebView remembers both preferences locally.
 
-Local review uses two loopback addresses. Run `node tools/serve-design-preview.cjs` from the repository root for the auto-refreshing prototype on [5178](http://127.0.0.1:5178/). Run `pnpm --dir webgui/frontend dev --port 5179 --strictPort` for the real frontend backed by the local Launcher on [5179](http://127.0.0.1:5179/). To select a production theme, install an Arco Design Lab package in `webgui/frontend`, set `PICOCLAW_ARCO_THEME` to its installed package name (for example, `$env:PICOCLAW_ARCO_THEME = "@arco-themes/vue-example"` in PowerShell), and run `pnpm --dir webgui/frontend build`. The build reads `css/arco.css` from the selected package and uses the default Arco Vue theme when the variable is unset. The toolbar button switches between light and dark. Follow system appearance is available in More. Theme packages supply their dark tokens under `body[arco-theme="dark"]`. [Arco dark mode](https://arco.design/vue/docs/dark)
+顶栏太阳／月亮按钮切换日夜，「更多 → 日间主题」选择白天的配色和组件样式。内置 Arco 默认和 **DigitForce**；新用户默认选择 DigitForce 并跟随系统明暗。夜间固定使用原来的 Arco 黑色。在夜间也可以预选日间主题，下次切回日间就会生效。浏览器和桌面 WebView 各自在本地记住选择。
+
+DigitForce is a community Vue 3 theme by Saber-Kurama, distributed as `@arco-themes/vue-digitforce@0.1.23` (MIT in the package manifest). PicoClaw compiles it to OKLCH and bundles the stylesheet for offline use. Icons continue to use the Arco Vue artwork included in the application. [Theme store entry](https://arco.design/themes/design/2295) · [Vue theme catalog](https://arco.design/themes/?tag=published&depLibrary=%40arco-design%2Fweb-vue) · [Arco IconBox](https://arco.design/iconbox/lib/89/0)
+
+DigitForce 由商店用户 Saber-Kurama 发布，Vue 3 主题包为 `@arco-themes/vue-digitforce@0.1.23`，包清单标注 MIT。PicoClaw 在构建时将其转换为 OKLCH 并随程序分发，运行时可离线使用。图标沿用应用内置的 Arco Vue 官方图标。
+
+To replace the bundled day theme, install the desired Design Lab Vue package under `webgui/frontend`, set `PICOCLAW_ARCO_THEME` to its npm package name and run `pnpm --dir webgui/frontend build`. The build reads its `css/arco.css`; the original Arco package supplies the base and fixed dark theme. To preview the connected frontend locally, run `pnpm --dir webgui/frontend dev --port 5179 --strictPort` with the Web backend on port 18800. For the standalone design prototype run `node tools/serve-design-preview.cjs` on port 5178.
+
+如需替换随程序分发的日间主题，在 `webgui/frontend` 安装 Design Lab 的 Vue 主题包，将 `PICOCLAW_ARCO_THEME` 设为包名，然后运行 `pnpm --dir webgui/frontend build`。构建读取该包的 `css/arco.css`，基础样式和固定夜间主题来自原版 Arco。启动 18800 端口的 Web 后端，再运行 `pnpm --dir webgui/frontend dev --port 5179 --strictPort` 可预览正式前端。静态交互稿仍可通过 `node tools/serve-design-preview.cjs` 在 5178 端口查看。
 
 在仓库根目录运行以下命令，用工具自带的 Arco Vue 2.59.0 默认样式生成一份离线审稿页。也可以传入已经应用社区主题的文件来恢复默认样式。
 

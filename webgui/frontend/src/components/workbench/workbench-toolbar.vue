@@ -68,6 +68,16 @@ const switchThemeLabel = computed(() =>
     ? props.preferences.labels.switchToDark
     : props.preferences.labels.switchToLight,
 )
+const dayThemeItems = computed(() =>
+  (["default", "studio"] as const).map((pack) => ({
+    value: `day-theme:${pack}`,
+    label:
+      pack === "default"
+        ? props.preferences.labels.dayThemeDefault
+        : props.preferences.labels.dayThemeStudio,
+    checked: props.preferences.themePack === pack,
+  })),
+)
 const moreItems = computed<ToolbarMenuItem[]>(() => {
   const workspace = props.workspace
   if (!workspace) return []
@@ -343,6 +353,12 @@ function select(value: string) {
         followsSystem.value ? props.preferences.theme : "system",
       )
       break
+    case "day-theme:default":
+      props.preferences.setThemePack("default")
+      break
+    case "day-theme:studio":
+      props.preferences.setThemePack("studio")
+      break
     case "gateway":
       toggleGateway()
       break
@@ -490,6 +506,10 @@ function select(value: string) {
         :label="workspace.labels.more"
         icon="more"
         :items="moreItems"
+        :choice-group="{
+          label: preferences.labels.dayTheme,
+          items: dayThemeItems,
+        }"
         tour="docs-button"
         :tour-gateway="!workspace.gateway.attention"
         @select="select"

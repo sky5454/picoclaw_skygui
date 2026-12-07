@@ -49,6 +49,15 @@ body {
   --sidebar-border: var(--pc-line);
 }
 
+/* Use the deeper brand stop for small labels and white-on-blue actions. */
+body[data-theme-pack="studio"]:not([arco-theme="dark"]) {
+  --pc-blue: var(--primary-7);
+  --primary: var(--pc-blue);
+  --brand-hover: var(--primary-8);
+  --send-hover: var(--primary-8);
+  --input: var(--color-border-2);
+}
+
 .pc-shell-root {
   flex: 1;
   min-inline-size: 0;

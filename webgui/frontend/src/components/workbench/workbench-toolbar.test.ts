@@ -16,6 +16,7 @@ function renderToolbar({ restartRequired = false } = {}) {
   const preferences = shallowReactive<ToolbarPreferences>({
     language: "en",
     theme: "light",
+    themePack: "studio",
     appearance: "system",
     labels: {
       toolbar: "Workbench actions",
@@ -23,9 +24,15 @@ function renderToolbar({ restartRequired = false } = {}) {
       switchToLight: "Switch to light mode",
       switchToDark: "Switch to dark mode",
       followSystem: "Follow system appearance",
+      dayTheme: "Daytime theme",
+      dayThemeDefault: "Arco Default",
+      dayThemeStudio: "DigitForce",
     },
     setLanguage: vi.fn(),
     setAppearance: vi.fn(),
+    setThemePack: vi.fn((pack) => {
+      preferences.themePack = pack
+    }),
   })
   const gateway = {
     label: "Stop gateway",
@@ -134,7 +141,24 @@ describe("Workbench Arco toolbar", () => {
         name: /config|sign out|language/i,
       }),
     ).toBeNull()
-    expect(within(moreList).queryByRole("menuitemradio")).toBeNull()
+    const dayTheme = within(moreList).getByRole("group", {
+      name: "Daytime theme",
+    })
+    const digitForce = within(dayTheme).getByRole("menuitemradio", {
+      name: "DigitForce",
+      checked: true,
+    })
+    fireEvent.keyDown(digitForce, { key: "ArrowUp" })
+    const arco = within(dayTheme).getByRole("menuitemradio", {
+      name: "Arco Default",
+    })
+    expect(arco).toHaveFocus()
+    fireEvent.keyDown(arco, { key: "Enter" })
+    expect(preferences.setThemePack).toHaveBeenCalledWith("default")
+    expect(preferences.setAppearance).not.toHaveBeenCalled()
+    await waitFor(() => expect(arco).toHaveAttribute("aria-checked", "true"))
+    fireEvent.keyDown(arco, { key: "Escape" })
+    expect(more).toHaveFocus()
   })
 
   it("opens documentation through the desktop and reports the native full screen state", async () => {

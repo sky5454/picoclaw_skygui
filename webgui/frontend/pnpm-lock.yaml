@@ -126,6 +126,9 @@ importers:
         specifier: ^10.0.2
         version: 10.0.2
     devDependencies:
+      '@arco-themes/vue-digitforce':
+        specifier: 0.1.23
+        version: 0.1.23(@arco-design/web-vue@2.59.0(vue@3.5.47(typescript@5.9.3)))
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.14.0(jiti@2.7.0))
@@ -220,6 +223,11 @@ packages:
     resolution: {integrity: sha512-i2e5oJpAwnfHdsps7X7+AIGUzE3Y1Lz7Q4lvsE+3itfOXj7IYKQzs2+P1bnW7X+XX6m51SFBQu+s2XQKg4k3Jw==}
     peerDependencies:
       vue: '>=3.1.0'
+
+  '@arco-themes/vue-digitforce@0.1.23':
+    resolution: {integrity: sha512-sX/TF25vILcQ9Oy5v44Uf3xMnBdqicwKKQ8Kq00iA2Oqswx4qMK16zdJ/h5Zg9uypoaPZOPx6xwrQN2+eljX/g==}
+    peerDependencies:
+      '@arco-design/web-vue': ^2.57.0
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -4516,6 +4524,10 @@ snapshots:
       resize-observer-polyfill: 1.5.1
       scroll-into-view-if-needed: 2.2.31
       vue: 3.5.47(typescript@5.9.3)
+
+  '@arco-themes/vue-digitforce@0.1.23(@arco-design/web-vue@2.59.0(vue@3.5.47(typescript@5.9.3)))':
+    dependencies:
+      '@arco-design/web-vue': 2.59.0(vue@3.5.47(typescript@5.9.3))
 
   '@babel/code-frame@7.29.7':
     dependencies:

@@ -56,27 +56,49 @@ const names = [
   "sun",
 ]
 
-export function workbenchTheme(themePackage = "@arco-design/web-vue"): Plugin {
+const defaultArco = "@arco-design/web-vue"
+const digitForce = "@arco-themes/vue-digitforce"
+
+function themeFile(themePackage: string) {
   if (
     !/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(themePackage)
   ) {
     throw new Error("PICOCLAW_ARCO_THEME must name an installed theme package")
   }
-  const entry =
-    themePackage === "@arco-design/web-vue" ? "dist/arco.css" : "css/arco.css"
-  const filename = normalizePath(load.resolve(`${themePackage}/${entry}`))
-  const packageDirectory = dirname(dirname(filename))
+  const entry = themePackage === defaultArco ? "dist/arco.css" : "css/arco.css"
+  return normalizePath(load.resolve(`${themePackage}/${entry}`))
+}
+
+export function workbenchTheme(themePackage = digitForce): Plugin {
+  const base = themeFile(defaultArco)
+  const day = themeFile(themePackage)
   return {
     name: "picoclaw-arco-theme",
     enforce: "pre",
+    config() {
+      return {
+        define: {
+          __PICOCLAW_DAY_THEME_NAME__: JSON.stringify(
+            themePackage === digitForce ? "DigitForce" : themePackage,
+          ),
+        },
+      }
+    },
     resolveId(id) {
-      if (id === "virtual:picoclaw-arco-theme.css") return filename
+      if (id === "virtual:picoclaw-arco-theme.css") return base
+      if (id === "virtual:picoclaw-day-theme.css?url") return day + "?url"
     },
     load(id) {
-      if (id.split("?", 1)[0] !== filename) return
+      const filename = id.split("?", 1)[0]
+      if (filename !== base && filename !== day) return
+      if (new URLSearchParams(id.split("?")[1]).has("url")) return
       this.addWatchFile(filename)
-      const css = readStylesheet({ filename, packageDirectory })
-      return `@layer theme, base, arco, components, utilities;\n@layer arco {\n${css}\n}`
+      const css = readStylesheet({
+        filename,
+        packageDirectory: dirname(dirname(filename)),
+      })
+      const layer = filename === base ? "arco" : "arcoDay"
+      return `@layer theme, base, arco, arcoDay, components, utilities;\n@layer ${layer} {\n${css}\n}`
     },
   }
 }

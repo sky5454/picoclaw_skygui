@@ -2,9 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createRouter } from "@tanstack/react-router"
 import { StrictMode } from "react"
 import ReactDOM from "react-dom/client"
+import "virtual:picoclaw-arco-theme.css"
+import dayThemeUrl from "virtual:picoclaw-day-theme.css?url"
 
 import { AppProviders } from "./app-providers"
-import "virtual:picoclaw-arco-theme.css"
 import "./components/workbench/workbench.css"
 import { protectUnsentWorkbenchWork } from "./features/chat/desktop-workbench"
 import { initializeAppearance } from "./hooks/use-theme"
@@ -30,6 +31,12 @@ declare module "@tanstack/react-router" {
   }
 }
 
+const dayStylesheet = document.createElement("link")
+dayStylesheet.id = "pc-day-stylesheet"
+dayStylesheet.rel = "stylesheet"
+dayStylesheet.media = "not all"
+dayStylesheet.href = dayThemeUrl
+document.head.append(dayStylesheet)
 initializeAppearance()
 const rootElement = document.getElementById("root")!
 if (!rootElement.innerHTML) {

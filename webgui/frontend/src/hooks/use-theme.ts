@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 
 export type Appearance = "system" | "light" | "dark"
-export type ThemePack = "default" | "studio" | "harbor"
+export type ThemePack = "default" | "studio" | "harbor" | "glass"
 type Scheme = Exclude<Appearance, "system">
 const key = "picoclaw.webgui.appearance"
 const themePackKey = "picoclaw.webgui.themePack"
@@ -28,7 +28,12 @@ function storedAppearance(): Appearance {
 function storedThemePack(): ThemePack {
   try {
     const stored = localStorage.getItem(themePackKey)
-    if (stored === "default" || stored === "studio" || stored === "harbor") {
+    if (
+      stored === "default" ||
+      stored === "studio" ||
+      stored === "harbor" ||
+      stored === "glass"
+    ) {
       return stored
     }
   } catch {

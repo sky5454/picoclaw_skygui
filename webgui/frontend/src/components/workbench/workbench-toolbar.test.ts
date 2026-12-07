@@ -28,6 +28,7 @@ function renderToolbar({ restartRequired = false } = {}) {
       dayThemeDefault: "Arco Default",
       dayThemeStudio: "DigitForce",
       dayThemeHarbor: "Coral Harbor",
+      dayThemeGlass: "Liquid Glass",
     },
     setLanguage: vi.fn(),
     setAppearance: vi.fn(),
@@ -159,6 +160,18 @@ describe("Workbench Arco toolbar", () => {
     expect(preferences.setAppearance).not.toHaveBeenCalled()
     await waitFor(() => expect(arco).toHaveAttribute("aria-checked", "true"))
     fireEvent.keyDown(arco, { key: "End" })
+    const glass = within(dayTheme).getByRole("menuitemradio", {
+      name: "Liquid Glass",
+    })
+    expect(glass).toHaveFocus()
+    expect(glass.querySelector('[data-theme-option="glass"]')).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    )
+    fireEvent.keyDown(glass, { key: "Enter" })
+    expect(preferences.setThemePack).toHaveBeenCalledWith("glass")
+    await waitFor(() => expect(glass).toHaveAttribute("aria-checked", "true"))
+    fireEvent.keyDown(glass, { key: "ArrowUp" })
     const harbor = within(dayTheme).getByRole("menuitemradio", {
       name: "Coral Harbor",
     })
@@ -171,6 +184,7 @@ describe("Workbench Arco toolbar", () => {
     expect(preferences.setThemePack).toHaveBeenCalledWith("harbor")
     await waitFor(() => expect(harbor).toHaveAttribute("aria-checked", "true"))
     expect(arco).toHaveAttribute("aria-checked", "false")
+    expect(glass).toHaveAttribute("aria-checked", "false")
     fireEvent.keyDown(harbor, { key: "Escape" })
     expect(more).toHaveFocus()
   })

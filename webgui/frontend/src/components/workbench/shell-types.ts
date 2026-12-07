@@ -18,6 +18,7 @@ export interface ToolbarPreferences {
     dayThemeDefault: string
     dayThemeStudio: string
     dayThemeHarbor: string
+    dayThemeGlass: string
   }
   setLanguage: (language: "zh" | "en" | "cs") => void
   setAppearance: (appearance: Appearance) => void

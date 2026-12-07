@@ -69,12 +69,13 @@ const switchThemeLabel = computed(() =>
     : props.preferences.labels.switchToLight,
 )
 const dayThemeItems = computed(() => {
-  const { dayThemeDefault, dayThemeStudio, dayThemeHarbor } =
+  const { dayThemeDefault, dayThemeStudio, dayThemeHarbor, dayThemeGlass } =
     props.preferences.labels
   return [
     { pack: "default", label: dayThemeDefault },
     { pack: "studio", label: dayThemeStudio },
     { pack: "harbor", label: dayThemeHarbor },
+    { pack: "glass", label: dayThemeGlass },
   ].map(({ pack, label }) => ({
     value: `day-theme:${pack}`,
     label,
@@ -365,6 +366,9 @@ function select(value: string) {
       break
     case "day-theme:harbor":
       props.preferences.setThemePack("harbor")
+      break
+    case "day-theme:glass":
+      props.preferences.setThemePack("glass")
       break
     case "gateway":
       toggleGateway()

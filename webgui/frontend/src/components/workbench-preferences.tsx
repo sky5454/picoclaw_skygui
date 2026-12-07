@@ -23,6 +23,7 @@ export function useWorkbenchPreferences(): ToolbarPreferences {
       dayThemeDefault: t("workbenchShell.dayThemeDefault"),
       dayThemeStudio: __PICOCLAW_DAY_THEME_NAME__,
       dayThemeHarbor: t("workbenchShell.dayThemeHarbor"),
+      dayThemeGlass: t("workbenchShell.dayThemeGlass"),
     },
     setLanguage: (language) => void i18n.changeLanguage(language),
     setAppearance,

@@ -36,7 +36,7 @@
     "fullscreenFailed": "Could not change full screen mode.",
     "openExternalFailed": "Could not open the link in your browser."
   },
-  "workbenchShell": {"location": "Current location", "toggle": "Toggle navigation", "skip": "Skip to content", "switchToLight": "Switch to light mode", "switchToDark": "Switch to dark mode", "followSystem": "Follow system appearance", "actions": "Workbench actions", "language": "Language", "dayTheme": "Daytime theme", "dayThemeDefault": "Arco Default", "moreActions": "More actions", "fullscreen": "Enter full screen", "exitFullscreen": "Exit full screen"},
+  "workbenchShell": {"location": "Current location", "toggle": "Toggle navigation", "skip": "Skip to content", "switchToLight": "Switch to light mode", "switchToDark": "Switch to dark mode", "followSystem": "Follow system appearance", "actions": "Workbench actions", "language": "Language", "dayTheme": "Daytime theme", "dayThemeDefault": "Arco Default", "dayThemeHarbor": "Coral Harbor", "moreActions": "More actions", "fullscreen": "Enter full screen", "exitFullscreen": "Exit full screen"},
   "navigation": {
     "chat": "Chat",
     "model_group": "Models",

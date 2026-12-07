@@ -30,9 +30,16 @@ it("restores the day theme at startup, syncs storage, and preserves it in dark m
   expect(document.body).not.toHaveAttribute("arco-theme")
   expect(document.body.dataset.themePack).toBe("default")
 
-  localStorage.removeItem(themePackKey)
-  window.dispatchEvent(new StorageEvent("storage", { key: null }))
+  localStorage.setItem(themePackKey, "studio")
+  window.dispatchEvent(new StorageEvent("storage", { key: themePackKey }))
   expect(document.body.dataset.themePack).toBe("studio")
   expect(dayStylesheet.media).toBe("all")
+
+  localStorage.removeItem(themePackKey)
+  window.dispatchEvent(new StorageEvent("storage", { key: null }))
+  expect(document.body.dataset.themePack).toBe("harbor")
+  expect(dayStylesheet.media).toBe("not all")
+  setThemePack("harbor")
+  expect(localStorage.getItem(themePackKey)).toBe("harbor")
   dayStylesheet.remove()
 })

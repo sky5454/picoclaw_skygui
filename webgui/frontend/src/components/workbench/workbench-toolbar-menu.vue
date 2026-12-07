@@ -12,7 +12,12 @@ const props = defineProps<{
   items: readonly ToolbarMenuItem[]
   choiceGroup?: {
     label: string
-    items: readonly { value: string; label: string; checked: boolean }[]
+    items: readonly {
+      value: string
+      label: string
+      checked: boolean
+      swatch?: string
+    }[]
   }
   tour?: string
   tourGateway?: boolean
@@ -214,6 +219,12 @@ function select(value: unknown, event: Event) {
                   aria-hidden="true"
                 ></span>
               </template>
+              <span
+                v-if="item.swatch"
+                class="pc-toolbar-theme-swatch"
+                :data-theme-option="item.swatch"
+                aria-hidden="true"
+              ></span>
               {{ item.label }}
             </Doption>
           </ul>

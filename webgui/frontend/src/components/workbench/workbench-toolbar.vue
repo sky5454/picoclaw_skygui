@@ -68,16 +68,20 @@ const switchThemeLabel = computed(() =>
     ? props.preferences.labels.switchToDark
     : props.preferences.labels.switchToLight,
 )
-const dayThemeItems = computed(() =>
-  (["default", "studio"] as const).map((pack) => ({
+const dayThemeItems = computed(() => {
+  const { dayThemeDefault, dayThemeStudio, dayThemeHarbor } =
+    props.preferences.labels
+  return [
+    { pack: "default", label: dayThemeDefault },
+    { pack: "studio", label: dayThemeStudio },
+    { pack: "harbor", label: dayThemeHarbor },
+  ].map(({ pack, label }) => ({
     value: `day-theme:${pack}`,
-    label:
-      pack === "default"
-        ? props.preferences.labels.dayThemeDefault
-        : props.preferences.labels.dayThemeStudio,
+    label,
+    swatch: pack,
     checked: props.preferences.themePack === pack,
-  })),
-)
+  }))
+})
 const moreItems = computed<ToolbarMenuItem[]>(() => {
   const workspace = props.workspace
   if (!workspace) return []
@@ -358,6 +362,9 @@ function select(value: string) {
       break
     case "day-theme:studio":
       props.preferences.setThemePack("studio")
+      break
+    case "day-theme:harbor":
+      props.preferences.setThemePack("harbor")
       break
     case "gateway":
       toggleGateway()

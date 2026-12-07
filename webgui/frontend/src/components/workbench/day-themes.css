@@ -1,0 +1,165 @@
+/* The swatch describes a pack even when the workbench is in night mode. */
+.pc-toolbar-theme-swatch {
+  display: inline-block;
+  width: 1.75rem;
+  height: 0.8rem;
+  margin-inline-end: 0.45rem;
+  vertical-align: -0.08rem;
+  border: 1px solid var(--pc-line);
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg in oklch,
+    var(--swatch-nav) 35%,
+    var(--swatch-paper) 35% 68%,
+    var(--swatch-action) 68%
+  );
+}
+
+[data-theme-option="harbor"] {
+  --swatch-nav: oklch(32% 0.056 221);
+  --swatch-paper: oklch(97.5% 0.017 86);
+  --swatch-action: oklch(75% 0.155 41);
+}
+[data-theme-option="default"] {
+  --swatch-nav: oklch(96.7% 0.004 260);
+  --swatch-paper: oklch(100% 0 0);
+  --swatch-action: oklch(55% 0.24 264);
+}
+[data-theme-option="studio"] {
+  --swatch-nav: oklch(88% 0.014 268);
+  --swatch-paper: oklch(100% 0 0);
+  --swatch-action: oklch(59% 0.222 265);
+}
+
+body[data-theme-pack="harbor"]:not([arco-theme="dark"]) {
+  --harbor-deep: oklch(25% 0.046 226);
+  --harbor-nav: oklch(32% 0.056 221);
+  --harbor-hover: oklch(40% 0.059 218);
+  --harbor-fog: oklch(82% 0.032 202);
+  --harbor-mint: oklch(88% 0.074 180);
+  --harbor-coral: oklch(75% 0.155 41);
+  --harbor-coral-hover: oklch(81% 0.128 43);
+  --harbor-paper: oklch(97.5% 0.017 86);
+  --harbor-card: oklch(99% 0.008 87);
+
+  --color-bg-1: var(--harbor-paper);
+  --color-bg-2: var(--harbor-paper);
+  --color-bg-3: var(--harbor-card);
+  --color-bg-4: var(--harbor-card);
+  --color-bg-5: var(--harbor-card);
+  --color-bg-popup: var(--harbor-card);
+  --color-text-1: var(--harbor-deep);
+  --color-text-2: oklch(37% 0.035 219);
+  --color-text-3: oklch(48% 0.034 215);
+  --color-text-4: oklch(55% 0.025 210);
+  --color-border-1: oklch(91% 0.016 93);
+  --color-border-2: oklch(83% 0.024 108);
+  --color-border-3: oklch(66% 0.037 151);
+  --color-fill-1: oklch(94% 0.022 105);
+  --color-fill-2: oklch(91% 0.028 134);
+  --primary-5: oklch(49% 0.087 203);
+  --primary-6: oklch(42% 0.078 206);
+  --primary-7: oklch(36% 0.066 211);
+  --color-primary-light-1: oklch(91% 0.049 179);
+  --card: var(--harbor-card);
+  --send: var(--harbor-coral);
+  --send-hover: var(--harbor-coral-hover);
+  --send-foreground: var(--harbor-deep);
+
+  .pc-appbar {
+    background: var(--harbor-card);
+  }
+
+  .pc-rail {
+    background: var(--harbor-deep);
+    border-color: var(--harbor-nav);
+  }
+  .pc-mode {
+    color: var(--harbor-fog);
+  }
+  .pc-mode:hover {
+    background: var(--harbor-hover);
+    border-color: var(--harbor-hover);
+    color: var(--harbor-card);
+  }
+  .pc-mode[aria-current="page"] {
+    background: var(--harbor-coral);
+    color: var(--harbor-deep);
+    border-color: var(--harbor-coral);
+  }
+  .pc-rail .pc-mode:focus-visible {
+    outline-color: var(--harbor-mint);
+  }
+  .pc-nav-slot {
+    background: var(--harbor-nav);
+  }
+  .pc-navigation {
+    --pc-nav-text: var(--harbor-card);
+    --pc-nav-secondary: var(--harbor-fog);
+    --pc-nav-hover: var(--harbor-hover);
+    --pc-nav-active: var(--harbor-mint);
+    --pc-nav-focus: var(--harbor-mint);
+    scrollbar-color: var(--harbor-hover) var(--harbor-nav);
+  }
+  .pc-navigation .pc-navigation-new {
+    background: var(--harbor-coral);
+    color: var(--harbor-deep);
+    font-weight: 650;
+  }
+  .pc-navigation .pc-navigation-new:hover {
+    background: var(--harbor-coral-hover);
+  }
+  .pc-navigation .pc-navigation-row:is([aria-current="page"], [data-current]) {
+    color: var(--harbor-deep);
+  }
+  .pc-navigation :is(a, button, input):focus-visible {
+    outline-color: var(--harbor-mint);
+    outline-offset: 1px;
+  }
+  .pc-navigation .pc-navigation-session:has([aria-current="page"]) {
+    --pc-nav-secondary: var(--harbor-deep);
+  }
+  .pc-chat-context {
+    background: oklch(95% 0.023 158);
+  }
+  .pc-chat-user-bubble:not([data-command]) {
+    background: var(--color-primary-light-1);
+    border-color: oklch(82% 0.053 177);
+    border-end-end-radius: 2px;
+  }
+  .pc-chat-workspace .pc-chat-composer__surface {
+    background: var(--harbor-card);
+    border-color: var(--color-border-3);
+    border-radius: 0.85rem;
+  }
+  .pc-chat-workspace .pc-chat-composer__surface:focus-within {
+    border-color: var(--primary-6);
+    box-shadow: 0 0 0 1px var(--primary-6);
+  }
+
+  [data-picoclaw-code-block] {
+    color: var(--harbor-deep);
+    background: var(--harbor-card);
+    border-color: var(--color-border-2);
+    box-shadow: none;
+  }
+  [data-picoclaw-code-block] > div:first-child {
+    background: var(--color-primary-light-1);
+    border-color: var(--color-border-2);
+  }
+  [data-picoclaw-code-block] code .select-none {
+    color: var(--color-text-3);
+    background: var(--harbor-card);
+  }
+  [data-picoclaw-code-block] :is(.hljs-keyword, .hljs-literal, .hljs-variable) {
+    color: oklch(45% 0.12 39);
+  }
+  [data-picoclaw-code-block] :is(.hljs-built_in, .hljs-type, .hljs-string) {
+    color: var(--primary-6);
+  }
+
+  ::selection {
+    color: var(--harbor-deep);
+    background: var(--harbor-mint);
+  }
+}

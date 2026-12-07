@@ -27,6 +27,7 @@ function renderToolbar({ restartRequired = false } = {}) {
       dayTheme: "Daytime theme",
       dayThemeDefault: "Arco Default",
       dayThemeStudio: "DigitForce",
+      dayThemeHarbor: "Coral Harbor",
     },
     setLanguage: vi.fn(),
     setAppearance: vi.fn(),
@@ -157,7 +158,20 @@ describe("Workbench Arco toolbar", () => {
     expect(preferences.setThemePack).toHaveBeenCalledWith("default")
     expect(preferences.setAppearance).not.toHaveBeenCalled()
     await waitFor(() => expect(arco).toHaveAttribute("aria-checked", "true"))
-    fireEvent.keyDown(arco, { key: "Escape" })
+    fireEvent.keyDown(arco, { key: "End" })
+    const harbor = within(dayTheme).getByRole("menuitemradio", {
+      name: "Coral Harbor",
+    })
+    expect(harbor).toHaveFocus()
+    expect(harbor.querySelector('[data-theme-option="harbor"]')).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    )
+    fireEvent.keyDown(harbor, { key: " " })
+    expect(preferences.setThemePack).toHaveBeenCalledWith("harbor")
+    await waitFor(() => expect(harbor).toHaveAttribute("aria-checked", "true"))
+    expect(arco).toHaveAttribute("aria-checked", "false")
+    fireEvent.keyDown(harbor, { key: "Escape" })
     expect(more).toHaveFocus()
   })
 

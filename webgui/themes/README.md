@@ -1,8 +1,8 @@
 # Arco theme packages · Arco 主题包
 
-The sun/moon button changes appearance. **More actions → Daytime theme** selects the palette and component styles used in light mode. The bundled choices are Arco Default and **DigitForce**. New profiles start with DigitForce and follow the system appearance. Dark mode always uses the original Arco dark stylesheet. You can select a day theme while dark and see it the next time you switch to light. The browser or desktop WebView remembers both preferences locally.
+The sun/moon button changes appearance. **More actions → Daytime theme** selects the palette and component styles used in light mode. New profiles follow system appearance and use **Coral Harbor**, a PicoClaw theme with deep teal navigation, warm paper surfaces and coral action buttons. Arco Default and DigitForce are also available. Existing saved choices are respected. Dark mode always uses the original Arco dark stylesheet. You can select a day theme while dark and see it the next time you switch to light. The browser or desktop WebView remembers both preferences locally.
 
-顶栏太阳／月亮按钮切换日夜，「更多 → 日间主题」选择白天的配色和组件样式。内置 Arco 默认和 **DigitForce**；新用户默认选择 DigitForce 并跟随系统明暗。夜间固定使用原来的 Arco 黑色。在夜间也可以预选日间主题，下次切回日间就会生效。浏览器和桌面 WebView 各自在本地记住选择。
+顶栏太阳／月亮按钮切换日夜，「更多 → 日间主题」选择白天的配色和组件样式。新用户跟随系统明暗，日间默认使用 PicoClaw 原创的**珊瑚港**，搭配深海蓝导航、暖白阅读区和珊瑚色操作键。也可选 Arco 默认或 DigitForce，已有选择会保留。夜间固定使用原来的 Arco 黑色。在夜间也可以预选日间主题，下次切回日间就会生效。浏览器和桌面 WebView 各自在本地记住选择。
 
 DigitForce is a community Vue 3 theme by Saber-Kurama, distributed as `@arco-themes/vue-digitforce@0.1.23` (MIT in the package manifest). PicoClaw compiles it to OKLCH and bundles the stylesheet for offline use. Icons continue to use the Arco Vue artwork included in the application. [Theme store entry](https://arco.design/themes/design/2295) · [Vue theme catalog](https://arco.design/themes/?tag=published&depLibrary=%40arco-design%2Fweb-vue) · [Arco IconBox](https://arco.design/iconbox/lib/89/0)
 

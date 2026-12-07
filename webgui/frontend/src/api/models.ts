@@ -105,6 +105,21 @@ export async function getModels(): Promise<ModelsListResponse> {
   return request<ModelsListResponse>("/api/models")
 }
 
+export interface LocalModelStatus {
+  state: "unconfigured" | "stopped" | "starting" | "ready" | "error"
+  canStart: boolean
+  message?: string
+  error?: string
+}
+
+export function getLocalModelStatus(signal: AbortSignal) {
+  return request<LocalModelStatus>("/api/local-model/status", { signal })
+}
+
+export function startLocalModel() {
+  return request<LocalModelStatus>("/api/local-model/start", { method: "POST" })
+}
+
 export async function addModel(
   model: Partial<ModelInfo>,
 ): Promise<ModelActionResponse> {

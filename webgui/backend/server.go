@@ -3,6 +3,7 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,6 +21,7 @@ import (
 	"github.com/sky5454/picoclaw_skygui/webgui/backend/api"
 	"github.com/sky5454/picoclaw_skygui/webgui/backend/dashboardauth"
 	"github.com/sky5454/picoclaw_skygui/webgui/backend/launcherconfig"
+	"github.com/sky5454/picoclaw_skygui/webgui/backend/localmodel"
 	"github.com/sky5454/picoclaw_skygui/webgui/backend/middleware"
 	"github.com/sky5454/picoclaw_skygui/webgui/backend/utils"
 )
@@ -57,6 +59,7 @@ type Server struct {
 	NeedsSetup bool
 
 	handler   *api.Handler
+	basalt    *localmodel.Basalt
 	ingress   *channelIngress
 	http      *http.Server
 	store     *dashboardauth.Store
@@ -212,6 +215,24 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 	h.SetServerOptions(port, public, cfg.AllowedCIDRs)
 	h.SetServerAccessOptions(cfg.AllowLocalhostBypass, cfg.TrustedProxyCIDRs)
 	h.RegisterRoutes(mux)
+	basalt := localmodel.Installed()
+	modelService := func(w http.ResponseWriter, r *http.Request) {
+		canStart := middleware.IsLocalWorkbench(r)
+		start := r.Method == http.MethodPost
+		if start && !canStart {
+			http.Error(w, "Starting a model requires a directly connected local workbench", http.StatusForbidden)
+			return
+		}
+		status := basalt.Check(r.Context(), start)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(struct {
+			localmodel.Status
+			CanStart bool `json:"canStart"`
+		}{status, canStart})
+	}
+	mux.HandleFunc("GET /api/local-model/status", modelService)
+	mux.HandleFunc("POST /api/local-model/start", modelService)
 	if opts.DesktopTransfers != nil {
 		mux.Handle("/api/desktop/transfers/{id}", opts.DesktopTransfers)
 	}
@@ -255,6 +276,7 @@ func newServer(opts Options, configPath, launcherPath string, cfg launcherconfig
 		LaunchURL:  addr + launcherBrowserLaunchSuffix(setup, grant),
 		NeedsSetup: setup,
 		handler:    h,
+		basalt:     basalt,
 		ingress:    ingress,
 		store:      store,
 		ctx:        ctx,
@@ -282,6 +304,17 @@ func (s *Server) serve(listeners []net.Listener) {
 		})
 	}
 	workers.Go(func() { s.handler.TryAutoStartGateway(s.ctx) })
+	workers.Go(func() {
+		status := s.basalt.Check(s.ctx, true)
+		switch status.State {
+		case "error":
+			logger.WarnC("local-model", status.Message)
+		case "ready":
+			logger.InfoC("local-model", "Reusing the configured Basalt model service")
+		case "starting":
+			logger.InfoC("local-model", "Starting the configured Basalt model service")
+		}
+	})
 	go func() {
 		<-s.ctx.Done()
 		cause := context.Cause(s.ctx)

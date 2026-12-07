@@ -124,10 +124,24 @@ Keep frontend cutover reversible. Store programs, runtime data, caches, and upda
 
 ## Planned plugin for local model services / 本地模型服务插件计划
 
-The first target is an already installed Basalt serving `qwen4-basalt`. Model requests continue to use the configured OpenAI-compatible endpoint. The proposed plugin belongs to the shared WebGUI backend so desktop and web on the same host can reuse one service. The backend checks readiness and the configured model ID. If the service is already ready, it attaches without acquiring ownership. With explicit local opt-in it may start a stopped service from an approved executable and argument list. Concurrent startup requests share one attempt; the first chat waits for readiness or receives a startup error. A conflicting listener or a different model should produce a specific error. Shutdown applies only to a process the backend started and can still identify.
+**Available in the desktop and web backend.** To enable Basalt auto-start, install `basalt-service.json` beside the workbench executable, or set `PICOCLAW_BASALT_PROFILE` to its absolute path. The profile names the model alias, the installed Basalt executable and its existing configuration. Optional fields select the Python interpreter and an extra runtime library directory. For example:
 
-Keep model service management separate from the channel Wasm ABI. The first design review should specify a narrow host capability for probing, starting and stopping a declared service, local control authorization, timeout and recovery, and how executable, weight and cache paths are selected. Chat credentials grant no process-control capability. In a remote Web deployment, “local” means the backend host. Acceptance should cover an existing external service, cold start, two concurrent requests, restart, and leaving an externally started engine running. This is planned functionality.
+```json
+{
+  "model": "qwen4-basalt",
+  "executable": "I:/Basalt/bin/basalt.exe",
+  "config": "G:/Models/Basalt/basalt.json",
+  "python": "I:/Basalt/venv/Scripts/python.exe",
+  "runtime_bin": "I:/Basalt/cuda/bin"
+}
+```
 
-首个目标是管理已安装的 Basalt，复用模型 `qwen4-basalt` 和已配置的 OpenAI 兼容接口。建议把插件宿主放在桌面和网页共用的 WebGUI 后端。发起对话前检查服务是否就绪、模型 ID 是否匹配；如果服务已运行，直接复用。用户在本机启用托管后，后端才可按已授权的程序路径和参数启动服务。并发请求共用一次启动，首条消息等待就绪或收到明确的启动错误。端口被占用或模型不匹配时提示具体原因。退出时只停止后端启动且仍可确认身份的进程。
+Use paths on the backend host. Keep the profile and Basalt configuration writable only by trusted local users. At startup the backend checks the loopback address in the Basalt configuration and looks for the alias in `/v1/models`. It starts `basalt serve` only when the port refuses the connection. The Models page shows the service state and offers a retry from an authenticated local workbench. Closing the workbench leaves Basalt available to other clients. Removing the profile disables automatic startup on the next launch.
 
-后续设计需明确独立于渠道 Wasm ABI 的模型服务能力、可信本机控制授权、超时恢复，以及程序、权重和缓存路径。聊天凭据不能授予进程管理权限。远程网页部署时，“本地模型”指后端所在主机上的模型。验收覆盖复用现有服务、冷启动、并发首请求、重启，以及退出后保留外部启动的引擎。本节为后续计划。
+**桌面端和网页后端已支持 Basalt 自动启动。** 把上例中的路径替换为实际安装路径，将 `basalt-service.json` 放在工作台可执行文件旁，也可用 `PICOCLAW_BASALT_PROFILE` 指定其绝对路径。模型别名须与 Basalt 配置一致；`python` 和 `runtime_bin` 可选。配置文件只应允许本机受信用户写入。工作台启动时读取 Basalt 配置的回环地址，通过 `/v1/models` 核对模型，端口拒绝连接时才启动服务。「模型」页显示服务状态，本机登录后可重试。退出工作台后服务继续供其他客户端使用。移走启动配置后，下次启动工作台即停用此功能。
+
+### Further plugin design / 后续插件设计
+
+A future plugin host can generalize the built-in Basalt driver to other model servers. Keep its lifecycle contract separate from the channel Wasm ABI. Before adding stop or unload, define how the host proves ownership across restarts. The chat transport must not grant process control. The first-message path should eventually wait for model readiness and surface the original startup error.
+
+后续可以把内置 Basalt 驱动抽成通用模型服务插件，独立于渠道 Wasm ABI。在增加停止或卸载之前，先定义宿主重启后如何验证进程归属。聊天连接不能授予进程控制权限。首条消息也应能等待模型就绪，并向用户反馈启动错误。

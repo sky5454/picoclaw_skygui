@@ -564,6 +564,16 @@
     }
   },
   "models": {
+    "localService": {
+      "title": "Služba místního modelu",
+      "stopped": "Zastaveno",
+      "starting": "Spouští se místní model…",
+      "ready": "Připraveno",
+      "error": "Místní model se nepodařilo spustit.",
+      "statusUnavailable": "Stav místního modelu je dočasně nedostupný.",
+      "startRequestFailed": "Požadavek na spuštění se nepodařilo odeslat. Zkuste to znovu.",
+      "start": "Spustit místní model"
+    },
     "description": "Nastavení API klíčů pro AI providery. V chatu jsou dostupné pouze nakonfigurované modely.",
     "defaultChangeSuccess": "Výchozí model aktualizován.",
     "unsavedPrompt": "Tato změna ještě nebyla uložena. Uložte ji do konfigurace modelu.",

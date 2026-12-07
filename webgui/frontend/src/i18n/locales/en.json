@@ -564,6 +564,16 @@
     }
   },
   "models": {
+    "localService": {
+      "title": "Local model service",
+      "stopped": "Stopped",
+      "starting": "Starting the local model…",
+      "ready": "Ready",
+      "error": "The local model failed to start.",
+      "statusUnavailable": "The local model status is temporarily unavailable.",
+      "startRequestFailed": "Could not send the start request. Try again.",
+      "start": "Start local model"
+    },
     "description": "Configure API keys for AI providers. Only configured models are available for chat.",
     "defaultChangeSuccess": "Default model updated.",
     "unsavedPrompt": "This change has not been saved yet. Save to write it into the model configuration.",

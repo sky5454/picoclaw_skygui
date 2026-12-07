@@ -37,7 +37,9 @@ func LocalWorkbenchPolicy(trustedProxyCIDRs []string) (func(*http.Request) bool,
 		ws := r.Method == http.MethodGet && r.URL.Path == "/pico/ws"
 		media := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 			strings.HasPrefix(r.URL.Path, "/pico/media/")
-		if (!ws && !media) || r.URL.IsAbs() || r.URL.RawPath != "" || isForwardedWorkbenchRequest(r) {
+		modelStatus := r.Method == http.MethodGet && r.URL.Path == "/api/local-model/status"
+		modelStart := r.Method == http.MethodPost && r.URL.Path == "/api/local-model/start"
+		if (!ws && !media && !modelStatus && !modelStart) || r.URL.IsAbs() || r.URL.RawPath != "" || isForwardedWorkbenchRequest(r) {
 			return false
 		}
 
@@ -79,7 +81,7 @@ func LocalWorkbenchPolicy(trustedProxyCIDRs []string) (func(*http.Request) bool,
 			return strings.EqualFold(origins[0], origin.String())
 		}
 		// Browser image and attachment GET/HEAD requests may omit Origin.
-		return media && len(origins) == 0 && sameOriginFetch
+		return (media || modelStatus) && len(origins) == 0 && sameOriginFetch
 	}, nil
 }
 

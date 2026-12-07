@@ -33,6 +33,7 @@ import { CatalogDialog } from "./catalog-dialog"
 import { DefaultChainDialog } from "./default-chain-dialog"
 import { DeleteModelDialog } from "./delete-model-dialog"
 import { EditModelSheet } from "./edit-model-sheet"
+import { LocalModelControl } from "./local-model-control"
 import {
   getCanonicalProviderKey,
   getProviderCatalogMap,
@@ -1007,6 +1008,7 @@ export function ModelsPage() {
           <p className="text-muted-foreground mt-1 text-sm">
             {t("models.description")}
           </p>
+          <LocalModelControl />
           {!loading && (models.length > 0 || defaultModelDraft) && (
             <div className="bg-muted/30 mt-4 rounded-xl border px-4 py-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -87,3 +87,69 @@ func TestLocalWorkbenchPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalModelWorkbenchAuthentication(t *testing.T) {
+	const origin = "http://127.0.0.1:18800"
+	const cookie = "test-session"
+	policy, err := LocalWorkbenchPolicy(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, route := range []struct {
+		method, path string
+	}{
+		{http.MethodGet, "/api/local-model/status"},
+		{http.MethodPost, "/api/local-model/start"},
+	} {
+		t.Run(route.path, func(t *testing.T) {
+			for _, tc := range []struct {
+				name       string
+				change     func(*http.Request)
+				wantStatus int
+				wantLocal  bool
+			}{
+				{name: "direct local", wantStatus: http.StatusNoContent, wantLocal: true},
+				{name: "remote", change: func(r *http.Request) {
+					r.RemoteAddr = "192.0.2.1:18525"
+				}, wantStatus: http.StatusNoContent},
+				{name: "forwarded", change: func(r *http.Request) {
+					r.Header.Set("X-Forwarded-For", "192.0.2.1")
+				}, wantStatus: http.StatusNoContent},
+				{name: "unauthenticated local", change: func(r *http.Request) {
+					r.Header.Del("Cookie")
+				}, wantStatus: http.StatusUnauthorized},
+				{name: "originless same-origin fetch", change: func(r *http.Request) {
+					r.Header.Del("Origin")
+				}, wantStatus: http.StatusNoContent, wantLocal: route.method == http.MethodGet},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					handler := LauncherDashboardAuth(LauncherDashboardAuthConfig{
+						ExpectedCookie: cookie, IsLocalWorkbench: policy,
+					}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						if got := IsLocalWorkbench(r); got != tc.wantLocal {
+							t.Errorf("IsLocalWorkbench() = %t, want %t", got, tc.wantLocal)
+						}
+						w.WriteHeader(http.StatusNoContent)
+					}))
+					req := httptest.NewRequest(route.method, route.path, nil)
+					req.Host = "127.0.0.1:18800"
+					req.RemoteAddr = "127.0.0.1:54123"
+					req.Header.Set("Origin", origin)
+					req.Header.Set("Sec-Fetch-Site", "same-origin")
+					req.AddCookie(&http.Cookie{Name: LauncherDashboardCookieName, Value: cookie})
+					req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey,
+						&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 18800}))
+					if tc.change != nil {
+						tc.change(req)
+					}
+					resp := httptest.NewRecorder()
+					handler.ServeHTTP(resp, req)
+					if resp.Code != tc.wantStatus {
+						t.Errorf("status = %d, want %d", resp.Code, tc.wantStatus)
+					}
+				})
+			}
+		})
+	}
+}

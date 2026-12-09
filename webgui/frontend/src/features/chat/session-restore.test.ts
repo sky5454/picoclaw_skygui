@@ -32,6 +32,8 @@ import {
   updateChatStore,
 } from "@/store/chat"
 import { gatewayAtom } from "@/store/gateway"
+import { pendingSessionsAtom } from "@/features/chat/pending-sessions"
+import { handlePicoMessage } from "@/features/chat/protocol"
 
 vi.mock("@/features/chat/history", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/chat/history")>()),
@@ -69,6 +71,15 @@ afterEach(() => {
 })
 
 describe("restoring the active conversation", () => {
+  it("reopens a newly sent conversation while the history service has no record", async () => {
+    const first = { id: "first", role: "user" as const, content: "Pending", timestamp: Date.now() }
+    getDefaultStore().set(pendingSessionsAtom, new Map([["pending-id", first]]))
+    await switchChatSession("pending-id")
+    expect(getChatState().activeSessionId).toBe("pending-id")
+    expect(getChatState().messages).toEqual([first])
+    expect(loadSessionMessages).not.toHaveBeenCalled()
+  })
+
   it("restores a saved conversation after receiving its history", async () => {
     vi.mocked(loadSessionMessages).mockResolvedValueOnce(history)
     expect(getChatState().hasHydratedActiveSession).toBe(false)
@@ -167,6 +178,11 @@ describe("restoring the active conversation", () => {
       await connectChat()
       expect(sendChatMessage({ content: "Synthetic first message" })).toBe(true)
       expect(readStoredSessionId()).toBe("saved-thread")
+      expect(store.get(pendingSessionsAtom).get("saved-thread")?.content).toBe("Synthetic first message")
+      const first = getChatState().messages[0]
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      handlePicoMessage({ type: "error", payload: { request_id: first.id } }, "saved-thread")
+      expect(store.get(pendingSessionsAtom).has("saved-thread")).toBe(false)
     } finally {
       store.set(gatewayAtom, priorGateway)
     }

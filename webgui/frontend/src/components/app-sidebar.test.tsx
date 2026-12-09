@@ -6,7 +6,7 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Provider, createStore } from "jotai"
 import { describe, expect, it, vi } from "vitest"
 
@@ -24,8 +24,10 @@ import {
   updateConversationDraft,
 } from "@/features/chat/conversation-work"
 import i18n from "@/i18n"
+import { pendingSessionsAtom } from "@/features/chat/pending-sessions"
 import {
   pendingScrollTargetAtom,
+  sessionHistoryRevisionAtom,
   splitConversationsAtom,
   unreadSessionIdsAtom,
 } from "@/store/chat"
@@ -141,6 +143,23 @@ async function renderNavigation(
 }
 
 describe("WorkbenchNavigation", () => {
+  it("keeps a first send visible through a stale history fetch and replaces it when saved", async () => {
+    const { store } = await renderNavigation()
+    await screen.findByText("Review build results")
+    act(() => {
+      store.set(pendingSessionsAtom, new Map([["new", {
+        id: "request", role: "user", content: "First send", timestamp: Date.now(),
+      }]]))
+      store.set(sessionHistoryRevisionAtom, (n) => n + 1)
+    })
+    fireEvent.click(await screen.findByRole("button", { name: "First send" }))
+    expect(mocks.switchSession).toHaveBeenCalledWith("new")
+    mocks.getSessions.mockResolvedValue([{ ...conversations[0], id: "new", title: "Saved title" }])
+    act(() => store.set(sessionHistoryRevisionAtom, (n) => n + 1))
+    await screen.findByRole("button", { name: "Saved title" })
+    expect(screen.queryByText("First send")).toBeNull()
+    expect(store.get(pendingSessionsAtom).size).toBe(0)
+  })
   it("opens conversations and settings through separate workspace links", async () => {
     await renderNavigation()
 

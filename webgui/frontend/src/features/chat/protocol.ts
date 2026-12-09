@@ -1,3 +1,4 @@
+import { getDefaultStore } from "jotai"
 import { toast } from "sonner"
 
 import {
@@ -5,6 +6,7 @@ import {
   parseAssistantMessageUpdateState,
 } from "@/features/chat/assistant-message-state"
 import { normalizeUnixTimestamp } from "@/features/chat/state"
+import { forgetPendingSessionsAtom, pendingSessionsAtom } from "@/features/chat/pending-sessions"
 import { parseContextUsage, parseTokenUsage } from "@/features/chat/usage"
 import {
   type ChatAttachment,
@@ -407,6 +409,10 @@ export function handlePicoMessage(
 
       setSessionRunning(expectedSessionId, false)
       console.error("Pico error:", payload)
+      const store = getDefaultStore()
+      if (requestId && store.get(pendingSessionsAtom).get(expectedSessionId)?.id === requestId) {
+        store.set(forgetPendingSessionsAtom, [expectedSessionId])
+      }
       if (errorMessage) {
         toast.error(errorMessage)
       }

@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useAtomValue, useSetAtom } from "jotai"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { type SessionSummary, deleteSession, getSessions } from "@/api/sessions"
+import {
+  forgetPendingSessionsAtom,
+  pendingSessionsAtom,
+  projectSessions,
+} from "@/features/chat/pending-sessions"
 
 const LIMIT = 20
 
@@ -22,6 +28,12 @@ export function useSessionHistory({
   const offsetRef = useRef(0)
   const requestId = useRef(0)
   const [sessions, setSessions] = useState<SessionSummary[]>([])
+  const pending = useAtomValue(pendingSessionsAtom)
+  const forgetPending = useSetAtom(forgetPendingSessionsAtom)
+  const visibleSessions = useMemo(
+    () => (archived ? sessions : projectSessions(sessions, pending)),
+    [archived, sessions, pending],
+  )
   const [hasMore, setHasMore] = useState(true)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState(false)
@@ -59,6 +71,11 @@ export function useSessionHistory({
         }
 
         offsetRef.current = currentOffset + data.length
+        forgetPending(
+          data
+            .filter((row) => archived || row.message_count > 0)
+            .map((row) => row.id),
+        )
       } catch (err) {
         if (id !== requestId.current) return
         console.error("Failed to fetch session history:", err)
@@ -70,7 +87,7 @@ export function useSessionHistory({
         if (id === requestId.current) setIsLoadingMore(false)
       }
     },
-    [archived],
+    [archived, forgetPending],
   )
 
   useEffect(() => {
@@ -102,6 +119,7 @@ export function useSessionHistory({
           (session) => session.id === id,
         )
         await deleteSession(id)
+        forgetPending([id])
         ++requestId.current
         setIsLoadingMore(false)
         setSessions((prev) => prev.filter((s) => s.id !== id))
@@ -120,11 +138,11 @@ export function useSessionHistory({
         return false
       }
     },
-    [activeSessionId, onDeletedActiveSession, sessions, t],
+    [activeSessionId, forgetPending, onDeletedActiveSession, sessions, t],
   )
 
   return {
-    sessions,
+    sessions: visibleSessions,
     hasMore,
     isLoadingMore,
     loadError,

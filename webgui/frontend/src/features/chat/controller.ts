@@ -2,6 +2,7 @@ import { atom, getDefaultStore } from "jotai"
 import { toast } from "sonner"
 
 import { isExecApprovalReply } from "@/features/chat/approval"
+import { pendingSessionsAtom } from "@/features/chat/pending-sessions"
 import {
   clearConversationWork,
   hasConversationWork,
@@ -1003,22 +1004,22 @@ export function sendChatMessage({
 
   const socket = wsRef
   const id = `msg-${++msgIdCounter}-${Date.now()}`
-  const sessionId = getChatState().activeSessionId
+  const { activeSessionId: sessionId, messages: beforeSend } = getChatState()
   const clearsHistory = clearsConversationHistory(normalizedContent)
   const approvalReply = isExecApprovalReply(normalizedContent)
+  const firstMessage: ChatMessage = {
+    id,
+    role: "user",
+    content: normalizedContent,
+    ...(approvalReply ? { control: "approval_reply" } : {}),
+    attachments: normalizedAttachments.length ? normalizedAttachments : undefined,
+    timestamp: Date.now(),
+  }
 
   updateChatStore((prev) => ({
     messages: [
       ...(clearsHistory ? [] : prev.messages),
-      {
-        id,
-        role: "user",
-        content: normalizedContent,
-        ...(approvalReply ? { control: "approval_reply" } : {}),
-        attachments:
-          normalizedAttachments.length > 0 ? normalizedAttachments : undefined,
-        timestamp: Date.now(),
-      },
+      firstMessage,
     ],
     isTyping: true,
     isCompacting: false,
@@ -1067,6 +1068,9 @@ export function sendChatMessage({
       }),
     )
     writeStoredSessionId(sessionId)
+    if (beforeSend.length === 0 && !clearsHistory && !approvalReply) {
+      store.set(pendingSessionsAtom, (pending) => new Map(pending).set(sessionId, firstMessage))
+    }
     return true
   } catch (error) {
     console.error("Failed to send pico message:", error)
@@ -1104,16 +1108,18 @@ export function sendSplitChatMessage(sessionId: string, content: string) {
   }
 
   const clearsHistory = clearsConversationHistory(text)
+  const approvalReply = isExecApprovalReply(text)
+  const message: ChatMessage = {
+    id, role: "user", content: text, timestamp,
+    ...(approvalReply ? { control: "approval_reply" } : {}),
+  }
+  if (!store.get(splitSessionStatesAtom)[sessionId]?.messages.length && !clearsHistory && !approvalReply) {
+    store.set(pendingSessionsAtom, (pending) => new Map(pending).set(sessionId, message))
+  }
   updateSplitSessionState(sessionId, (previous) => ({
     messages: [
       ...(clearsHistory ? [] : previous.messages),
-      {
-        id,
-        role: "user",
-        content: text,
-        ...(isExecApprovalReply(text) ? { control: "approval_reply" } : {}),
-        timestamp,
-      },
+      message,
     ],
     isTyping: true,
     isCompacting: false,
@@ -1136,6 +1142,7 @@ export async function switchChatSession(sessionId: string) {
     const cachedSplitState = isSplitTarget
       ? store.get(splitSessionStatesAtom)[sessionId]
       : undefined
+    const pending = store.get(pendingSessionsAtom).get(sessionId)
     const historyPage = cachedSplitState
       ? {
           messages: cachedSplitState.messages,
@@ -1143,7 +1150,9 @@ export async function switchChatSession(sessionId: string) {
           hasMore: cachedSplitState.hasMoreHistory,
           contextUsage: cachedSplitState.contextUsage,
         }
-      : await loadSessionMessages(sessionId)
+      : pending
+        ? { messages: [pending], start: 0, hasMore: false, contextUsage: undefined }
+        : await loadSessionMessages(sessionId)
     if (generation !== sessionSwitchGeneration) return
     const currentState = getChatState()
     const sharesSplitGroup = store
@@ -1301,6 +1310,7 @@ export function initializeChatStore() {
 }
 
 export function teardownChatStore() {
+  store.set(pendingSessionsAtom, new Map())
   clearConversationWork()
   ++sessionSwitchGeneration
   hydratePromise = null
